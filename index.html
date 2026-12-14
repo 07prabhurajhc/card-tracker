@@ -165,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-4';
+const APP_VER='2026.12.15-5';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -215,6 +215,9 @@ const addonsOf=id=>S.cards.filter(c=>c.kind==='addon'&&c.primaryId===id&&live(c)
 const hasMk=c=>c&&c.markup!==''&&c.markup!=null;
 const mkOf=c=>{if(hasMk(c))return num(c.markup);const p=c&&c.kind==='addon'?card(c.primaryId):null;return hasMk(p)?num(p.markup):num(S.set.mk??3.5)};
 const mkSrc=c=>hasMk(c)?'':(c&&c.kind==='addon'&&hasMk(card(c.primaryId))?' (from primary)':' (default)');
+const hasRw=c=>c&&c.rw!==''&&c.rw!=null;
+const rwOf=c=>{if(hasRw(c))return num(c.rw);const p=c&&c.kind==='addon'?card(c.primaryId):null;return hasRw(p)?num(p.rw):null};
+function setRw(c,v){c.rw=v;if(c.kind!=='addon')S.cards.filter(a=>a.kind==='addon'&&a.primaryId===c.id).forEach(a=>a.rw=v)}
 function setMk(c,v){c.markup=v;if(c.kind!=='addon')S.cards.filter(a=>a.kind==='addon'&&a.primaryId===c.id).forEach(a=>a.markup=v)}
 function recalcFees(){let n=0;for(const t of S.txns){const c=card(t.cardId);if(c&&t.cur!=='INR'&&!t.feeManual){const f=feeFor(c,t.inr,t.cur);if(Math.abs((t.fee||0)-f)>0.005){t.fee=f;n++}}}return n}
 const feeFor=(c,inr,cur)=>c&&cur!=='INR'?inr*mkOf(c)/100*(1+num(S.set.gst??18)/100):0;
@@ -374,23 +377,55 @@ function makePlan(){
   const r=rate(cur);if(!r){toast('No rate for '+cur+'. Add one in Settings');return}
   let X=amt*r;const out=[];
   const ctc=curTrip()?.cards||[];const list=sel==='auto'?S.cards.filter(isVpt).filter(c=>!ctc.length||ctc.includes(c.id)).filter(c=>!stat(c).maxed).sort((a,b)=>{const sa=stat(a),sb=stat(b);return (sa.tapsLeft===0?0:1)-(sb.tapsLeft===0?0:1)||sa.needMs-sb.needMs}):[card(sel)].filter(Boolean);
-  for(const c of list){if(X<1)break;const p=planCard(c,X,cur,route==='card'?(c.route||'auto'):route,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
+  for(const c of list){if(X<1)break;const room=limLeft(c,out);if(room<1)continue;const p=planCard(c,Math.min(X,room),cur,route==='card'?(c.route||'auto'):route,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
   S.plan={amt,cur,card:sel,route,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
   setTimeout(()=>document.querySelector('.plan')?.scrollIntoView({behavior:'smooth'}),50);
+}
+/* credit limit left: limit minus spend logged on the current trip (or since campaign start) and planned in this split; add-ons without own limit share the primary's */
+const famKey=c=>c.kind==='addon'&&!num(c.limit)&&c.primaryId?c.primaryId:c.id;
+function limLeft(c,out){const lim=limOf(c);if(!lim)return Infinity;const k=famKey(c),tr=curTrip(),from=tr?null:V().start;
+  const ids=S.cards.filter(x=>x.id===k||(x.kind==='addon'&&x.primaryId===k&&!num(x.limit))).map(x=>x.id);
+  const used=S.txns.filter(t=>ids.includes(t.cardId)&&(tr?t.tripId===tr.id:(!from||t.date>=from))).reduce((a,t)=>a+tot(t),0)+(out||[]).filter(o=>ids.includes(o.cardId)).reduce((a,o)=>a+o.use,0);
+  return Math.max(0,lim-used)}
+/* best cards for what VPT can't cover */
+function bestCards(P){
+  const tr=curTrip(),ctc=(tr?.cards||[]).filter(id=>live(card(id))),all=!ctc.length||P.all,gst=num(S.set.gst??18);
+  const pool=liveCards().filter(c=>all||ctc.includes(c.id)).map(c=>{const lim=limOf(c),k=famKey(c),rw=rwOf(c),mk=mkOf(c),fx=P.cur==='INR'?0:mk*(1+gst/100);
+    return{c,k,lim,rw,mk,fx,net:(rw??0)-fx,avail:limLeft(c,P.out)}}).filter(o=>o.avail>=1)
+    .sort((a,b)=>b.net-a.net||(b.avail===Infinity?1e15:b.avail)-(a.avail===Infinity?1e15:a.avail));
+  let X=P.left;const pick=[],famLeft={};
+  for(const o of pool){if(X<1)break;const room=famLeft[o.k]??o.avail;if(room<1)continue;const use=Math.min(X,room);famLeft[o.k]=room-use;X-=use;pick.push({...o,use})}
+  const others=pool.filter(o=>!pick.some(p=>p.c.id===o.c.id)).slice(0,4);
+  return{pick,others,rest:X,trip:tr,ctc,all};
+}
+function bestHTML(P){
+  const B=bestCards(P),pc=n=>(n>0?'+':n<0?'−':'')+Math.abs(Math.round(n*100)/100)+'%';
+  const line=(o,amt)=>{const D=num(o.c.daily)||Infinity,days=amt&&D<Infinity?Math.ceil(amt/D):1;
+    return `<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(o.c.color)}"></span><div style="flex:1;min-width:0"><b>${esc(o.c.nick)}</b> <span style="color:var(--mute);font-size:13px">••${esc(o.c.last4||'')}</span><div style="font-size:13px;color:var(--mute)">${amt?R(amt)+(P.cur!=='INR'?' ('+esc(F(amt/P.rate,P.cur))+')':'')+(days>1?' over '+days+' days':'')+' · ':''}net ${pc(o.net)}</div></div>${amt?`<b style="font-family:var(--hd);color:${o.net>=0?'var(--ok,#1a7f4b)':'var(--coral)'}">${o.net*amt/100>=0?'+':'−'}${R(Math.abs(o.net*amt/100))}</b>`:''}</div>
+    <p class="hint" style="margin:8px 0 0">Reward ${o.rw==null?'<b>not set</b>':o.rw+'%'}${P.cur!=='INR'?` · forex ${o.mk}% + GST = ${Math.round(o.fx*100)/100}%`:''} · ${o.lim?'about '+R(o.avail)+' limit left':'credit limit not set'}${D<Infinity?' · daily '+R(D):''}</p></div>`};
+  let h=`<div class="sec" style="margin-top:16px"><h2>Best cards for the rest</h2><span>${R(P.left)}</span></div>`;
+  if(B.ctc.length)h+=`<div class="sw" style="margin-bottom:8px"><span>Include cards not on ${esc(B.trip.name)}</span><input type="checkbox" class="tg" id="pAll" ${B.all?'checked':''}></div>`;
+  if(!B.pick.length)h+=`<div class="warnbox">No card has limit left for this. Set credit limits on your cards, or include cards not on this trip.</div>`;
+  B.pick.forEach(o=>h+=line(o,o.use));
+  if(B.rest>=1)h+=`<div class="warnbox">${R(B.rest)} is still over the limits left on these cards.</div>`;
+  if(B.others.length)h+=`<details style="margin-top:6px"><summary>Next best options</summary>${B.others.map(o=>line(o,0)).join('')}</details>`;
+  h+=`<p class="hint">Net % = reward rate minus forex markup with GST. Limit left = credit limit minus spend logged ${B.trip?'on '+esc(B.trip.name):'since '+fdate(V().start)} and this split; add-ons share their primary's limit. ${[...B.pick,...B.others].some(o=>o.rw==null)?'Cards without a reward rate count as 0%: add it in Edit card or Settings → Forex charges.':''}</p>`;
+  return h;
 }
 function addDays(d,n){const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
 function planHTML(P){
   const gain=P.out.reduce((a,o)=>a+o.gain,0);
   let h=`<div class="plan"><div class="sec"><h2>Your split</h2><span>${esc(F(P.amt,P.cur))} ≈ ${R(P.total)}</span></div>
   <div class="kv" style="margin-bottom:12px"><div><small>Extra VPT reward</small><b>${R(gain)}</b></div><div><small>Transactions</small><b>${P.out.reduce((a,o)=>a+o.k,0)}</b></div></div>`;
-  if(P.left>=1)h+=`<div class="warnbox">${R(P.left)} (${esc(F(P.left/P.rate,P.cur))}) is beyond what ${P.card==='auto'?'your Visa cards':'this card'} can still earn on. Put it on another card${P.card==='auto'?'':' or pick "Best mix"'}.</div>`;
+  if(P.left>=1)h+=`<div class="warnbox">${R(P.left)} (${esc(F(P.left/P.rate,P.cur))}) is beyond what ${P.card==='auto'?'your Visa cards':'this card'} can still earn on. Put it on another card${P.card==='auto'?'':' or pick "Best mix"'}. Best cards for it are below the split.</div>`;
   P.out.forEach((o,oi)=>{const c=card(o.cardId);if(!c)return;const s=stat(c);
     const why=o.path==='taps'?`${s.tapsLeft} more taps unlock the ${V().ms}% milestone`:o.path==='notaps'?(s.tapsLeft&&s.n<V().msN?'Big enough to max the card without the tap target':'Fills toward the cap'):'Taps done; fills to the cap';
     h+=`<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><div style="flex:1"><b>${esc(c.nick)}</b><div style="font-size:13px;color:var(--mute)">${R(o.use)} in ${o.k} txn${o.k>1?'s':''} over ${o.days} day${o.days>1?'s':''} · +${R(o.gain)}</div></div></div><p class="hint" style="margin:8px 0 0">${esc(why)}. Daily limit ${o.D===Infinity?'not set':R(o.D)}.</p>`;
     let d=-1;o.pieces.forEach((p,pi)=>{if(p.day!==d){d=p.day;h+=`<div class="pday">Day ${d+1} · ${fdate(addDays(P.date,d))}</div>`}
       h+=`<div class="piece ${p.done?'done':''}"><span class="n">${pi+1}</span><span class="amt"><b>${esc(F(p.f,P.cur))}</b>${P.cur!=='INR'?'<small>'+R(p.inr)+'</small>':''}</span><button data-pc="${oi}:${pi}">${p.done?'Logged':'Log it'}</button></div>`});
     h+='</div>'});
-  return h+`<button class="btn ghost w" id="pClear">Clear plan</button></div>`;
+  if(P.left>=1)h+=bestHTML(P);
+  return h+`<button class="btn ghost w" id="pClear" style="margin-top:12px">Clear plan</button></div>`;
 }
 
 /* ---------- main render ---------- */
@@ -406,7 +441,7 @@ function render(){
     const sg=$('#selTg');if(sg)sg.onclick=()=>{selMode=!selMode;txSel.clear();render()};
     const sa=$('#selAll');if(sa)sa.onclick=()=>{const ids=[...m.querySelectorAll('[data-tx]')].map(x=>x.dataset.tx);if(txSel.size===ids.length)txSel.clear();else ids.forEach(i=>txSel.add(i));render()};
     const sd=$('#selDel');if(sd)sd.onclick=()=>{if(!sd.dataset.sure){sd.dataset.sure=1;sd.textContent='Tap again to delete '+txSel.size;return}const n=txSel.size;S.txns=S.txns.filter(t=>!txSel.has(t.id));if(S.plan)S.plan.out.forEach(o=>o.pieces.forEach(p=>{if(p.txId&&!S.txns.some(t=>t.id===p.txId)){p.done=false;delete p.txId}}));txSel.clear();selMode=false;save();render();toast('Deleted '+n+' transaction'+(n===1?'':'s'))};}
-  if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()}}
+  if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()};const pa=$('#pAll');if(pa)pa.onchange=()=>{S.plan.all=pa.checked;save();render()}}
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('#pasteBtn,#addTxBtn,[data-seg],[data-trip],#newTrip,#newTrip2,[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
@@ -506,6 +541,7 @@ function cardForm(id){
   :`<div class="two"><label class="f"><span>Last 4 digits</span><input id="fL4" inputmode="numeric" maxlength="4" value="${esc(c.last4||'')}"></label><label class="f"><span>Expiry (MM/YY)</span><input id="fExp" value="${esc(c.expiry||'')}" placeholder="08/29" inputmode="numeric"></label></div><p class="hint">Full number and CVV are off. Turn them on in Settings if you want them stored on this phone.</p>`}
   <div class="two"><label class="f"><span id="limLbl">${c.kind==='addon'?'Own sub-limit (optional)':'Credit limit (₹)'}</span><input id="fLim" inputmode="numeric" value="${esc(c.limit||'')}"></label><label class="f"><span>Daily spend limit (₹)</span><input id="fDaily" inputmode="numeric" value="${esc(c.daily||'')}"></label></div>
   <label class="f"><span>Forex markup % before GST (${esc(S.set.gst??18)}% GST added automatically)${c.kind==='addon'?'':'. Add-ons get the same.'}</span><input id="fMk" inputmode="decimal" value="${esc(hasMk(c)?c.markup:'')}" placeholder="${c.kind==='addon'&&hasMk(card(c.primaryId))?'Primary: '+esc(card(c.primaryId).markup)+'%':'Default '+esc(S.set.mk??3.5)+'%'}"></label>
+  <label class="f"><span>Reward rate % on international spend (value of points or cashback)${c.kind==='addon'?'':'. Add-ons get the same.'}</span><input id="fRw" inputmode="decimal" value="${esc(hasRw(c)?c.rw:'')}" placeholder="${c.kind==='addon'&&hasRw(card(c.primaryId))?'Primary: '+esc(card(c.primaryId).rw)+'%':'e.g. 2'}"></label>
   <span style="font-size:13px;color:var(--mute);font-weight:500">Use this card for</span><div class="seg" id="fUse" style="margin-top:5px">${Object.entries(USE).map(([k,l])=>`<button type="button" data-u="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="vptBox">
   <label class="f"><span>Email registered for VPT</span><input id="fMail" type="email" autocomplete="off" value="${esc(c.email||'')}" placeholder="you@example.com"></label></div>
@@ -521,7 +557,7 @@ function cardForm(id){
     q('#fExp').oninput=e=>{let v=e.target.value.replace(/\D/g,'').slice(0,4);if(v.length>2)v=v.slice(0,2)+'/'+v.slice(2);e.target.value=v};
     q('#save').onclick=()=>{
       c.nick=q('#fNick').value.trim();c.bank=q('#fBank').value.trim();c.holder=q('#fHolder').value.trim();c.network=q('#fNet').value;
-      c.expiry=q('#fExp').value.trim();c.limit=num(q('#fLim').value)||'';c.daily=num(q('#fDaily').value)||'';const mkv=q('#fMk').value.trim()===''?'':num(q('#fMk').value);
+      c.expiry=q('#fExp').value.trim();c.limit=num(q('#fLim').value)||'';c.daily=num(q('#fDaily').value)||'';const mkv=q('#fMk').value.trim()===''?'':num(q('#fMk').value);const rwv=q('#fRw').value.trim()===''?'':num(q('#fRw').value);
       c.usage=s.querySelector('#fUse button.on').dataset.u;delete c.vpt;c.ctype=q('#fType').value;c.email=q('#fMail').value.trim();
       if(sens){const n=q('#fNum').value.replace(/\D/g,'');if(n&&(n.length<12||!luhn(n))){toast('That card number looks wrong');return}c.number=n;c.last4=n.slice(-4)||c.last4;c.cvv=q('#fCvv').value.replace(/\D/g,'')}
       else c.last4=q('#fL4').value.replace(/\D/g,'').slice(0,4);
@@ -529,7 +565,7 @@ function cardForm(id){
       if(!c.nick){toast('Give the card a nickname');return}
       if(c.expiry&&!/^(0[1-9]|1[0-2])\/\d{2}$/.test(c.expiry)){toast('Expiry should be MM/YY');return}
       if(id){S.cards=S.cards.map(x=>x.id===id?c:x)}else{c.id=uid();S.cards.push(c)}
-      setMk(c,mkv);recalcFees();
+      setMk(c,mkv);setRw(c,rwv);recalcFees();
       save();closeSheet();render();toast(id?'Saved':'Card added');
     };
     const d=q('#del');if(d)d.onclick=()=>{if(d.dataset.sure){const ads=addonsOf(id);S.cards=S.cards.filter(x=>x.id!==id);ads.forEach(a=>a.primaryId='');S.txns=S.txns.filter(t=>t.cardId!==id);save();closeSheet();render();toast('Card deleted')}else{d.dataset.sure=1;d.textContent='Tap again to delete card and its transactions'}};
@@ -806,8 +842,8 @@ function settings(){
   <div class="sec"><h2>Forex charges</h2></div>
   <p class="hint">Added automatically to every foreign-currency card expense: markup % on the INR amount, plus GST on that markup. Enter markup without GST; GST is added on top. Set each primary card's markup below and its add-ons get the same; blank uses the default.</p>
   <div class="two"><label class="f"><span>Default markup % (before GST)</span><input id="mkDef" inputmode="decimal" value="${esc(S.set.mk??3.5)}"></label><label class="f"><span>GST on markup %</span><input id="mkGst" inputmode="decimal" value="${esc(S.set.gst??18)}"></label></div>
-  <details><summary>Markup for each card</summary>${liveCards().map(c=>`<div class="rateRow" style="grid-template-columns:1fr 100px"><span>${esc(c.nick)} <span style="color:var(--mute)">••${esc(c.last4||'')}</span></span><input data-mk="${esc(c.id)}" inputmode="decimal" placeholder="${esc(S.set.mk??3.5)}" value="${esc(hasMk(c)?c.markup:'')}"></div>`).join('')}</details>
-  <button class="btn w" id="mkSave" style="margin-top:10px">Save charges and update past expenses</button>
+  <details><summary>Markup and reward rate for each card</summary><div class="rateRow" style="grid-template-columns:1fr 72px 72px;font-size:12px;color:var(--mute)"><span>Card</span><span>Markup %</span><span>Reward %</span></div>${liveCards().map(c=>`<div class="rateRow" style="grid-template-columns:1fr 72px 72px"><span>${esc(c.nick)} <span style="color:var(--mute)">••${esc(c.last4||'')}</span></span><input data-mk="${esc(c.id)}" inputmode="decimal" placeholder="${esc(S.set.mk??3.5)}" value="${esc(hasMk(c)?c.markup:'')}"><input data-rw="${esc(c.id)}" inputmode="decimal" placeholder="${c.kind==='addon'&&hasRw(card(c.primaryId))?esc(card(c.primaryId).rw):'–'}" value="${esc(hasRw(c)?c.rw:'')}"></div>`).join('')}<p class="hint">Reward % is what you get back on international spend (points value or cashback). Split uses it to suggest the best card once Power Travel is covered.</p></details>
+  <button class="btn w" id="mkSave" style="margin-top:10px">Save rates and update past expenses</button>
   <div class="sec"><h2>Privacy</h2></div>
   <div class="sw"><span>Store full card number and CVV<small>Kept only in this phone's browser storage, unencrypted</small></span><input type="checkbox" class="tg" id="sSens" ${S.set.sensitive?'checked':''}></div>
   <div class="sec"><h2>Backup</h2><span>Data lives only on this device</span></div>
@@ -825,6 +861,9 @@ function settings(){
       const ins=[...s.querySelectorAll('[data-mk]')],val=i=>i.value.trim()===''?'':num(i.value);
       ins.filter(i=>card(i.dataset.mk)?.kind!=='addon'&&i.value!==i.defaultValue).forEach(i=>setMk(card(i.dataset.mk),val(i)));
       ins.filter(i=>card(i.dataset.mk)?.kind==='addon'&&i.value!==i.defaultValue).forEach(i=>{card(i.dataset.mk).markup=val(i)});
+      const rws=[...s.querySelectorAll('[data-rw]')];
+      rws.filter(i=>card(i.dataset.rw)?.kind!=='addon'&&i.value!==i.defaultValue).forEach(i=>setRw(card(i.dataset.rw),val(i)));
+      rws.filter(i=>card(i.dataset.rw)?.kind==='addon'&&i.value!==i.defaultValue).forEach(i=>{card(i.dataset.rw).rw=val(i)});
       const n=recalcFees();
       save();render();toast('Charges saved'+(n?', '+n+' expense'+(n===1?'':'s')+' updated':''))};
     q('#sV').onclick=()=>{Object.assign(S.set.vpt,{tap:num(q('#vTap').value),base:num(q('#vBase').value),cap:num(q('#vCap').value),msN:Math.max(1,Math.round(num(q('#vN').value))),ms:num(q('#vMs').value),msBase:num(q('#vMb').value),start:q('#vS').value,end:q('#vE').value});S.set.minTxn=num(q('#vMin').value)||1;S.set.feeVpt=q('#vFee').checked;save();render();toast('Rules saved')};
