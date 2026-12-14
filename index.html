@@ -178,7 +178,7 @@ const num=v=>{const n=parseFloat(String(v).replace(/[, ]/g,''));return isFinite(
 const fdate=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})};
 
 let S=load();
-let view='cards',txF={card:'all',trip:'all',cat:'all',period:'all',q:''},selMode=false,txSel=new Set(),txFilter='all',cardFilter='all',travelSeg='trips';
+let view='cards',txF={card:'all',trip:'all',cat:'all',period:'all',q:'',sort:'new'},selMode=false,txSel=new Set(),txFilter='all',cardFilter='all',travelSeg='trips';
 function blank(){return{cards:[],txns:[],trips:[],curTrip:'',plan:null,fx:{rates:{},ts:0,src:''},manual:{},lastCur:'AED',set:{sensitive:false,minTxn:100,mk:3.5,gst:18,vpt:{...DEF_VPT}}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.cards){const b=blank();return{...b,...d,set:{...b.set,...d.set,vpt:{...DEF_VPT,...(d.set||{}).vpt}},fx:{...b.fx,...d.fx}}}}catch(e){}return blank()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
@@ -307,12 +307,13 @@ function vTxns(){
   const cardOpts=`<option value="all">All</option>${banks.map(b=>`<optgroup label="${esc(b)}">${S.cards.filter(c=>bankOf(c)===b).map(c=>`<option value="${esc(c.id)}" ${F_.card===c.id?'selected':''}>${esc(c.nick)} ••${esc(c.last4||'')}${live(c)?'':' (blocked)'}</option>`).join('')}</optgroup>`).join('')}<optgroup label="Not a card">${Object.entries(PAYS).map(([k,v])=>`<option value="${k}" ${F_.card===k?'selected':''}>${v}</option>`).join('')}</optgroup>`;
   const tripOpts=`<option value="all">All trips</option><option value="none" ${F_.trip==='none'?'selected':''}>Not in a trip</option>${(S.trips||[]).map(t=>`<option value="${esc(t.id)}" ${F_.trip===t.id?'selected':''}>${esc(t.name)}${t.status==='archived'?' (archived)':''}</option>`).join('')}`;
   const ms=monthStart(),d30=addDays(today(),-29);
-  const list=S.txns.filter(t=>(F_.card==='all'||t.cardId===F_.card)&&(F_.trip==='all'||(F_.trip==='none'?!t.tripId:t.tripId===F_.trip))&&(F_.cat==='all'||(t.cat||'Other')===F_.cat)&&(F_.period==='all'||(F_.period==='month'?t.date>=ms:t.date>=d30))&&(!F_.q||(t.merchant||'').toLowerCase().includes(F_.q.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
-  const active=F_.card!=='all'||F_.trip!=='all'||F_.cat!=='all'||F_.period!=='all'||F_.q;
+  const list0=S.txns.filter(t=>(F_.card==='all'||t.cardId===F_.card)&&(F_.trip==='all'||(F_.trip==='none'?!t.tripId:t.tripId===F_.trip))&&(F_.cat==='all'||(t.cat||'Other')===F_.cat)&&(F_.period==='all'||(F_.period==='month'?t.date>=ms:t.date>=d30))&&(!F_.q||(t.merchant||'').toLowerCase().includes(F_.q.toLowerCase())));
+  const list=sortTx(list0,F_.sort||'new'),byDate=!F_.sort||F_.sort==='new'||F_.sort==='old';
+  const active=F_.card!=='all'||F_.trip!=='all'||F_.cat!=='all'||F_.period!=='all'||F_.q||(F_.sort&&F_.sort!=='new');
   let h=`<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="pasteBtn" style="flex:1">Paste many</button><button class="btn ghost" id="addTxBtn" style="flex:1">Add one</button></div>
   <div class="box" style="padding:12px"><div class="two" style="gap:8px"><label class="f" style="margin:0"><span>Card or payment</span><select data-tf="card">${cardOpts}</select></label><label class="f" style="margin:0"><span>Trip</span><select data-tf="trip">${tripOpts}</select></label>
   <label class="f" style="margin:0"><span>Category</span><select data-tf="cat"><option value="all">All categories</option>${CATS.map(c=>`<option ${F_.cat===c?'selected':''}>${c}</option>`).join('')}</select></label><label class="f" style="margin:0"><span>Period</span><select data-tf="period"><option value="all">All time</option><option value="month" ${F_.period==='month'?'selected':''}>This month</option><option value="30" ${F_.period==='30'?'selected':''}>Last 30 days</option></select></label></div>
-  <input data-tf="q" placeholder="Search merchant or note" value="${esc(F_.q)}" style="margin-top:8px">${active?'<button class="btn ghost w" id="tfClear" style="margin-top:8px;min-height:40px">Clear filters</button>':''}</div>`;
+  <div class="two" style="gap:8px;margin-top:8px"><input data-tf="q" placeholder="Search merchant" value="${esc(F_.q)}"><label style="display:block">${sortSel(F_.sort||'new','data-tf="sort"')}</label></div>${active?'<button class="btn ghost w" id="tfClear" style="margin-top:8px;min-height:40px">Clear filters</button>':''}</div>`;
   if(!list.length)return h+`<div class="empty"><h3>${S.txns.length?'Nothing matches these filters':'No transactions yet'}</h3><p>${S.txns.length?'Change or clear the filters above.':'Tap + to log a spend. Foreign amounts convert to INR at the live rate.'}</p></div>`;
   const sum=list.reduce((a,t)=>a+tot(t),0);
   for(const id of [...txSel])if(!list.some(t=>t.id===id))txSel.delete(id);
@@ -320,9 +321,9 @@ function vTxns(){
   if(selMode)h+=`<div class="box" style="position:sticky;top:calc(env(safe-area-inset-top) + 76px);z-index:4;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${txSel.size} selected</b><button class="btn ghost" id="selAll" style="min-height:38px;padding:0 12px">${txSel.size===list.length?'Clear':'Select all '+list.length}</button><button class="btn warn" id="selDel" style="min-height:38px;padding:0 12px" ${txSel.size?'':'disabled'}>Delete ${txSel.size||''}</button></div>`;
   let d='';h+='<div class="box" style="margin-top:10px;padding:2px 14px">';
   for(const t of list){
-    if(t.date!==d){if(d)h+='</div><div class="box" style="margin-top:4px;padding:2px 14px">';d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
+    if(byDate&&t.date!==d){if(d)h+='</div><div class="box" style="margin-top:4px;padding:2px 14px">';d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
     const c=card(t.cardId);
-    h+=`<div class="tx" data-tx="${esc(t.id)}">${selMode?`<input type="checkbox" ${txSel.has(t.id)?'checked':''} style="width:22px;min-height:22px;flex:none;pointer-events:none" aria-label="Select">`:''}<span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${esc(payName(t))}${c?' ••'+esc(c.last4||''):''}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl&&c?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`;
+    h+=`<div class="tx" data-tx="${esc(t.id)}">${selMode?`<input type="checkbox" ${txSel.has(t.id)?'checked':''} style="width:22px;min-height:22px;flex:none;pointer-events:none" aria-label="Select">`:''}<span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${byDate?'':fdate(t.date).slice(5)+' · '}${esc(payName(t))}${c?' ••'+esc(c.last4||''):''}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl&&c?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`;
   }
   return h+'</div>';
 }
@@ -397,7 +398,7 @@ function render(){
   if(keepY!==null)window.scrollTo(0,keepY);lastView=view;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   if(view==='txns'){m.querySelectorAll('[data-tf]').forEach(el=>{const k=el.dataset.tf;if(k==='q'){el.oninput=()=>{clearTimeout(el._t);el._t=setTimeout(()=>{txF.q=el.value;render();const n=$('[data-tf=q]');n.focus();n.setSelectionRange(n.value.length,n.value.length)},350)}}else el.onchange=()=>{txF[k]=el.value;render()}});
-    const c=$('#tfClear');if(c)c.onclick=()=>{txF={card:'all',trip:'all',cat:'all',period:'all',q:''};render()};
+    const c=$('#tfClear');if(c)c.onclick=()=>{txF={card:'all',trip:'all',cat:'all',period:'all',q:'',sort:'new'};render()};
     const sg=$('#selTg');if(sg)sg.onclick=()=>{selMode=!selMode;txSel.clear();render()};
     const sa=$('#selAll');if(sa)sa.onclick=()=>{const ids=[...m.querySelectorAll('[data-tx]')].map(x=>x.dataset.tx);if(txSel.size===ids.length)txSel.clear();else ids.forEach(i=>txSel.add(i));render()};
     const sd=$('#selDel');if(sd)sd.onclick=()=>{if(!sd.dataset.sure){sd.dataset.sure=1;sd.textContent='Tap again to delete '+txSel.size;return}const n=txSel.size;S.txns=S.txns.filter(t=>!txSel.has(t.id));if(S.plan)S.plan.out.forEach(o=>o.pieces.forEach(p=>{if(p.txId&&!S.txns.some(t=>t.id===p.txId)){p.done=false;delete p.txId}}));txSel.clear();selMode=false;save();render();toast('Deleted '+n+' transaction'+(n===1?'':'s'))};}
@@ -474,7 +475,7 @@ function cardDetail(id){
     const at=s.querySelector('#addTx');if(at)at.onclick=()=>txForm(null,c.id);
     s.querySelectorAll('[data-quick]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(null,c.id)});
     s.querySelectorAll('[data-dtx]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(b.dataset.dtx)});
-    const ma=s.querySelector('#manageTx');if(ma)ma.onclick=()=>{closeSheet();txF={card:c.id,trip:'all',cat:'all',period:'all',q:''};selMode=true;txSel.clear();view='txns';render();scrollTo(0,0)};
+    const ma=s.querySelector('#manageTx');if(ma)ma.onclick=()=>{closeSheet();txF={card:c.id,trip:'all',cat:'all',period:'all',q:'',sort:txF.sort||'new'};selMode=true;txSel.clear();view='txns';render();scrollTo(0,0)};
     s.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     const rv=s.querySelector('#rev');if(rv)rv.onclick=()=>{const n=s.querySelector('#bignum');const show=rv.textContent==='Show number';n.textContent=show?(c.number?c.number.replace(/(.{4})/g,'$1 ').trim():masked(c))+(c.cvv?'  CVV '+c.cvv:''):masked(c);rv.textContent=show?'Hide':'Show number';if(show)setTimeout(()=>{if(rv.textContent==='Hide')rv.click()},15000)};
     const cp=s.querySelector('#cpy');if(cp)cp.onclick=()=>navigator.clipboard?.writeText(c.number).then(()=>toast('Copied'),()=>toast('Copy not allowed here'));
@@ -565,6 +566,9 @@ const payName=t=>PAYS[t.cardId]||card(t.cardId)?.nick||'Deleted card';
 const payColor=t=>card(t.cardId)?.color||(t.cardId==='pay:cash'?'#2fb47c':t.cardId==='pay:forex'?'#ff6f59':'#888');
 const tripTx=tr=>S.txns.filter(t=>t.tripId===tr.id);
 const tot=t=>t.inr+(t.fee||0);
+const SORTS={new:'Newest first',old:'Oldest first',hi:'Amount: high to low',lo:'Amount: low to high',card:'Card A–Z',mer:'Merchant A–Z'};
+function sortTx(list,k){const by={new:(a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts,old:(a,b)=>a.date.localeCompare(b.date)||a.ts-b.ts,hi:(a,b)=>tot(b)-tot(a),lo:(a,b)=>tot(a)-tot(b),card:(a,b)=>payName(a).localeCompare(payName(b))||b.date.localeCompare(a.date),mer:(a,b)=>(a.merchant||a.cat||'').localeCompare(b.merchant||b.cat||'',undefined,{sensitivity:'base'})||b.date.localeCompare(a.date)}[k]||((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);return list.slice().sort(by)}
+const sortSel=(k,attr)=>`<select ${attr} aria-label="Sort">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${k===v?'selected':''}>${l}</option>`).join('')}</select>`;
 function tripDays(tr){if(!tr.start||!tr.end)return 0;const [a,b]=[tr.start,tr.end].map(d=>{const[y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd)});return Math.round((b-a)/864e5)+1}
 function tripSum(tr){
   const tx=tripTx(tr),by=(f)=>{const m={};for(const t of tx){const k=f(t);m[k]=(m[k]||0)+tot(t)}return Object.entries(m).sort((a,b)=>b[1]-a[1])};
@@ -629,14 +633,15 @@ function tripDetail(id){
     <div class="sec"><h2>By day</h2></div><div class="box">${bars(s.day,Math.max(...s.day.map(d=>d[1])),d=>fdate(d))}</div>`;
     const vc=(tr.cards||[]).map(card).filter(isVpt).sort((a,b)=>stat(b).earned-stat(a).earned||stat(b).n-stat(a).n);
     if(vc.length)h+=`<div class="sec"><h2>Power Travel on trip cards</h2></div><div class="list">${vc.map(c=>{const st=stat(c);return `<button class="mini" data-card="${esc(c.id)}" style="display:block"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><span><b>${esc(c.nick)}</b><small>${st.n}/${V().msN} taps</small></span><span class="r"><b style="color:var(--ink)">${R(st.earned)}</b><br>of ${L(V().cap)}</span></div></button>`}).join('')}</div>`;
-    let d='';h+=`<div class="sec"><h2>Expenses</h2><span>${s.tx.length}</span></div><div class="box" style="padding:2px 14px">`;
-    for(const t of s.tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts)){if(t.date!==d){d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
-      h+=`<div class="tx" data-tx="${esc(t.id)}"><span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${esc(t.cat||'Other')} · ${esc(payName(t))}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}${t.fee?' +fees':''}</small></div></div>`}
+    const tsk=S.tripSort||'new',tbd=tsk==='new'||tsk==='old';
+    let d='';h+=`<div class="sec"><h2>Expenses</h2><span>${s.tx.length}</span></div><div style="margin-bottom:8px">${sortSel(tsk,'id="tSort"')}</div><div class="box" style="padding:2px 14px">`;
+    for(const t of sortTx(s.tx,tsk)){if(tbd&&t.date!==d){d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
+      h+=`<div class="tx" data-tx="${esc(t.id)}"><span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${tbd?'':fdate(t.date).slice(5)+' · '}${esc(t.cat||'Other')} · ${esc(payName(t))}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}${t.fee?' +fees':''}</small></div></div>`}
     h+='</div>';
   }
   h+=`<div class="two" style="margin-top:16px"><button class="btn ghost" id="tCopy">Copy summary</button><button class="btn ghost" id="tArc">${tr.status==='archived'?'Restore trip':'Archive trip'}</button></div>`;
   openSheet(h,sh=>{const q=x=>sh.querySelector(x);
-    q('#tAdd').onclick=()=>txForm(null,null,tr.id);q('#tPaste').onclick=()=>pasteForm(tr.id);q('#tEdit').onclick=()=>tripForm(tr.id);
+    q('#tAdd').onclick=()=>txForm(null,null,tr.id);const tso=q('#tSort');if(tso)tso.onchange=()=>{S.tripSort=tso.value;save();const y=sh.scrollTop;tripDetail(tr.id);$('#sheet').scrollTop=y};q('#tPaste').onclick=()=>pasteForm(tr.id);q('#tEdit').onclick=()=>tripForm(tr.id);
     sh.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     sh.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>cardDetail(b.dataset.card));
     q('#tCopy').onclick=()=>navigator.clipboard?.writeText(tripText(tr)).then(()=>toast('Summary copied'),()=>toast('Copy not allowed here'));
