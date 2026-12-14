@@ -296,7 +296,7 @@ function nextStep(s,c){const v=V(),rt=c&&c.route||'auto';
   if(rt==='notaps')return `Route: ${R(s.needNo)} more, no tap target.`;
   return `${s.tapsLeft} taps + ${R(s.needMs)} more, or ${R(s.needNo)} more with no tap target.`;
 }
-function dots(c,s,ro){const v=V();let h='<div class="dots">';for(let i=0;i<v.msN;i++){const on=i<s.n||s.tapsSkip;h+=ro?`<span class="dot ${on?'on':''}">${on?svgTick:i+1}</span>`:`<button class="dot ${on?'on':''}" data-quick="${esc(c.id)}" aria-label="Transaction ${i+1}">${on?svgTick:i+1}</button>`}return h+'</div>'}
+function dots(c,s,ro){const v=V(),vt=ro?[]:vptTx(c).sort((a,b)=>a.date.localeCompare(b.date)||a.ts-b.ts);let h='<div class="dots">';for(let i=0;i<v.msN;i++){const on=i<s.n||s.tapsSkip;if(!ro&&vt[i]){h+=`<button class="dot on" data-dtx="${esc(vt[i].id)}" aria-label="Open transaction ${i+1}">${svgTick}</button>`;continue}h+=ro?`<span class="dot ${on?'on':''}">${on?svgTick:i+1}</span>`:`<button class="dot ${on?'on':''}" data-quick="${esc(c.id)}" aria-label="Transaction ${i+1}">${on?svgTick:i+1}</button>`}return h+'</div>'}
 function vTxns(){
   const F_=txF,bankOf=c=>c.bank||'Other';
   const banks=[...new Set(S.cards.map(bankOf))].sort();
@@ -439,7 +439,7 @@ function cardDetail(id){
   if(ads.length)h+=`<p class="hint" style="margin:6px 0 0">Add-ons: ${ads.map(a=>esc(a.nick)).join(', ')}</p>`;
   if(live(c))h+=`<p class="hint" style="margin:14px 0 6px">Use this card for</p><div class="seg" style="margin-bottom:0">${Object.entries(USE).map(([k,l])=>`<button data-use="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>${usage(c)!=='current'&&c.network==='Visa'?'<p class="hint" style="margin:6px 0 0">Left out of current Power Travel totals and smart split.</p>':''}`;
   if(isVpt(c)){const s=stat(c);
-    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${s.n} of ${v.msN} transactions</span><span style="color:var(--mute)">Tap an empty box to log one</span></div>${dots(c,s)}
+    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${s.n} of ${v.msN} transactions</span><span style="color:var(--mute)">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
     <div class="bar"><i class="${s.maxed?'done':''}" style="width:${Math.min(100,s.earned/v.cap*100)}%"></i></div>
     <div class="kv" style="margin-top:12px"><div><small>Eligible spend</small><b>${R(s.spend)}</b></div><div><small>Milestone</small><b>${s.n>=v.msN?'Unlocked':s.tapsSkip?'Not needed':s.tapsLeft+' to go'}</b></div></div>`;
     if(s.maxed)h+=`<div class="path best"><b>Maxed out</b><p>This card has earned the full ${R(v.cap)}. Move travel spend to another card.</p></div>`;
@@ -452,7 +452,8 @@ function cardDetail(id){
     h+='</div>';
   }
   const tx=S.txns.filter(t=>t.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
-  if(tx.length)h+=`<div class="sec"><h2>Recent</h2></div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${fdate(t.date)}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>`;
+  const allN=S.txns.filter(t=>t.cardId===c.id).length;
+  if(tx.length)h+=`<div class="sec"><h2>Recent</h2><button class="btn ghost" id="manageTx" style="min-height:36px;font-size:14px;padding:0 12px">${allN>tx.length?'See all '+allN+' · ':''}Select &amp; delete</button></div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${fdate(t.date)}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>`;
   h+=(live(c)?`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div><div class="two" style="margin-top:10px"><button class="btn ghost" id="repl">Replace card</button><button class="btn warn" id="blk">Block card</button></div>`:`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn ghost" id="unblk">Unblock</button></div>`)+``;
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
@@ -464,6 +465,8 @@ function cardDetail(id){
     s.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{c.usage=b.dataset.use;delete c.vpt;save();render();cardDetail(c.id);toast('Set to '+USE[c.usage])});
     const at=s.querySelector('#addTx');if(at)at.onclick=()=>txForm(null,c.id);
     s.querySelectorAll('[data-quick]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(null,c.id)});
+    s.querySelectorAll('[data-dtx]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(b.dataset.dtx)});
+    const ma=s.querySelector('#manageTx');if(ma)ma.onclick=()=>{closeSheet();txF={card:c.id,trip:'all',cat:'all',period:'all',q:''};selMode=true;txSel.clear();view='txns';render();scrollTo(0,0)};
     s.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     const rv=s.querySelector('#rev');if(rv)rv.onclick=()=>{const n=s.querySelector('#bignum');const show=rv.textContent==='Show number';n.textContent=show?(c.number?c.number.replace(/(.{4})/g,'$1 ').trim():masked(c))+(c.cvv?'  CVV '+c.cvv:''):masked(c);rv.textContent=show?'Hide':'Show number';if(show)setTimeout(()=>{if(rv.textContent==='Hide')rv.click()},15000)};
     const cp=s.querySelector('#cpy');if(cp)cp.onclick=()=>navigator.clipboard?.writeText(c.number).then(()=>toast('Copied'),()=>toast('Copy not allowed here'));
