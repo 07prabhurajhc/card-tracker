@@ -23,6 +23,7 @@
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,-apple-system,system-ui,sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
+button{-webkit-appearance:none;appearance:none}
 h1,h2,h3{font-family:var(--hd);margin:0;line-height:1.1}
 .top{position:sticky;top:0;z-index:5;background:var(--g);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 18px 14px;display:flex;align-items:center;gap:12px}
 .top h1{font-size:26px;flex:1}
@@ -57,10 +58,10 @@ input[type=checkbox]{accent-color:var(--acc)}
 .bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden;flex:1}
 .bar i{display:block;height:100%;background:var(--acc);border-radius:9px}
 .bar i.done{background:#2fb47c}
-.dots{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:10px 0}
-.dot{aspect-ratio:1;border-radius:8px;border:2px solid var(--line);background:transparent;display:grid;place-items:center;font-size:11px;color:var(--mute);cursor:pointer;padding:0}
+.dots{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;width:100%}
+.dot{-webkit-appearance:none;appearance:none;box-sizing:border-box;flex:0 0 calc((100% - 54px) / 10);width:calc((100% - 54px) / 10);height:32px;min-height:0;margin:0;border-radius:8px;border:2px solid var(--line);background:transparent;display:block;text-align:center;line-height:28px;font-size:11px;color:var(--mute);cursor:pointer;padding:0;position:relative}
 .dot.on{background:var(--acc);border-color:var(--acc);color:var(--card)}
-.dot.on svg{width:14px;height:14px}
+.dot svg{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px}
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .kv div{background:var(--bg);border-radius:12px;padding:10px 12px}
 .kv small{display:block;color:var(--mute);font-size:12px}.kv b{font:600 17px var(--hd)}
@@ -437,12 +438,12 @@ function cardDetail(id){
   if(!live(c))h+=`<div class="warnbox" style="margin-top:12px">Blocked${c.blockedOn?' on '+fdate(c.blockedOn):''}.${nw?` Replaced by <b>${esc(nw.nick)} ${esc(masked(nw))}</b>.`:''} Its spends and trips are kept.${nw?'<br><button class="btn ghost" data-go="'+esc(nw.id)+'" style="min-height:38px;margin-top:8px">Open new card</button>':''}</div>`;
   else if(old)h+=`<p class="hint" style="margin:12px 0 0">Replaces <button class="reveal" style="background:var(--bg);color:var(--acc)" data-go="${esc(old.id)}">${esc(old.nick)} ${esc(masked(old))}</button></p>`;
   if(c.number||c.cvv)h+=`<div style="display:flex;gap:8px;margin:10px 0"><button class="btn ghost" id="rev" style="flex:1;min-height:40px">Show number</button>${c.number?'<button class="btn ghost" id="cpy" style="flex:1;min-height:40px">Copy number</button>':''}</div>`;
-  h+=`<div class="kv" style="margin-top:12px"><div><small>This month</small><b>${R(spendOf(c.id,ms))}</b></div><div><small>${p?'Shares limit of':'Credit limit'}</small><b>${p?esc(p.nick):c.limit?R(c.limit):'—'}</b></div><div><small>Daily limit</small><b>${c.daily?R(c.daily):'—'}</b></div><div><small>Forex markup + GST</small><b>${esc(mkOf(c))}%${mkSrc(c)}</b><small>+ ${esc(S.set.gst??18)}% GST on it</b></div></div>`;
+  h+=`<div class="kv" style="margin-top:12px"><div><small>This month</small><b>${R(spendOf(c.id,ms))}</b></div><div><small>${p?'Shares limit of':'Credit limit'}</small><b>${p?esc(p.nick):c.limit?R(c.limit):'—'}</b></div><div><small>Daily limit</small><b>${c.daily?R(c.daily):'—'}</b></div><div><small>Forex markup + GST</small><b>${esc(mkOf(c))}%${mkSrc(c)}</b><small>+ ${esc(S.set.gst??18)}% GST on it</small></div></div>`;
   if(c.email)h+=`<p class="hint" style="margin:10px 0 0">VPT email: <b style="color:var(--ink)">${esc(c.email)}</b></p>`;
   if(ads.length)h+=`<p class="hint" style="margin:6px 0 0">Add-ons: ${ads.map(a=>esc(a.nick)).join(', ')}</p>`;
   if(live(c))h+=`<p class="hint" style="margin:14px 0 6px">Use this card for</p><div class="seg" style="margin-bottom:0">${Object.entries(USE).map(([k,l])=>`<button data-use="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>${usage(c)!=='current'&&c.network==='Visa'?'<p class="hint" style="margin:6px 0 0">Left out of current Power Travel totals and smart split.</p>':''}`;
   if(isVpt(c)){const s=stat(c);
-    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${s.n} of ${v.msN} transactions</span><span style="color:var(--mute)">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
+    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="font-size:14px"><b>${s.n} of ${v.msN} transactions</b><br><span style="color:var(--mute);font-size:13px">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
     <div class="bar"><i class="${s.maxed?'done':''}" style="width:${Math.min(100,s.earned/v.cap*100)}%"></i></div>
     <div class="kv" style="margin-top:12px"><div><small>Eligible spend</small><b>${R(s.spend)}</b></div><div><small>Milestone</small><b>${s.n>=v.msN?'Unlocked':s.tapsSkip?'Not needed':s.tapsLeft+' to go'}</b></div></div>`;
     if(s.maxed)h+=`<div class="path best"><b>Maxed out</b><p>This card has earned the full ${R(v.cap)}. Move travel spend to another card.</p></div>`;
