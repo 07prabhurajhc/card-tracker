@@ -163,7 +163,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-2';
+const APP_VER='2026.12.15-3';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -577,8 +577,12 @@ function tripSum(tr){
   const tx=tripTx(tr),by=(f)=>{const m={};for(const t of tx){const k=f(t);m[k]=(m[k]||0)+tot(t)}return Object.entries(m).sort((a,b)=>b[1]-a[1])};
   const curs={};for(const t of tx){const c=curs[t.cur]=curs[t.cur]||{f:0,inr:0,fee:0};c.f+=t.amt;c.inr+=t.inr;c.fee+=t.fee||0}
   return{tx,total:tx.reduce((a,t)=>a+tot(t),0),base:tx.reduce((a,t)=>a+t.inr,0),fees:tx.reduce((a,t)=>a+(t.fee||0),0),
-    intl:tx.filter(t=>t.intl).reduce((a,t)=>a+tot(t),0),cat:by(t=>t.cat||'Other'),pay:by(t=>payName(t)),day:by(t=>t.date).sort((a,b)=>a[0].localeCompare(b[0])),curs};
+    intl:tx.filter(t=>t.intl).reduce((a,t)=>a+tot(t),0),cat:by(t=>t.cat||'Other'),pay:by(t=>payName(t)),payId:by(t=>t.cardId),day:by(t=>t.date).sort((a,b)=>a[0].localeCompare(b[0])),curs};
 }
+function limOf(c){if(!c)return 0;if(num(c.limit))return num(c.limit);const p=c.kind==='addon'?card(c.primaryId):null;return p?num(p.limit):0}
+function limitBars(list,total){return list.map(([id,v])=>{const c=card(id),lim=limOf(c),pct=lim?v/lim*100:(total?v/total*100:0),own=c&&num(c.limit);
+  const note=c?(lim?`${R(v)} of ${L(lim)} limit${c.kind==='addon'&&!own?' (primary)':''} · ${pct<1&&pct>0?'<1':Math.round(pct)}%`:'No credit limit set · '+Math.round(pct)+'% of trip'):(Math.round(pct)+'% of trip');
+  return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;font-size:14px;gap:10px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(PAYS[id]||c?.nick||'Deleted card')}${c?' <span style="color:var(--mute)">••'+esc(c.last4||'')+'</span>':''}</span><b style="font-family:var(--hd)">${R(v)}</b></div><div class="bar" style="margin-top:4px;height:6px"><i style="width:${Math.min(100,pct)}%;${lim&&pct>=90?'background:var(--coral)':lim?'':'opacity:.45'}"></i></div><div style="font-size:12px;color:var(--mute);margin-top:3px">${note}</div></div>`}).join('')}
 function bars(list,total,fmt){return list.map(([k,v])=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px;gap:10px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fmt?fmt(k):k)}</span><b style="font-family:var(--hd)">${R(v)}</b></div><div class="bar" style="margin-top:4px;height:6px"><i style="width:${total?v/total*100:0}%"></i></div></div>`).join('')}
 function vTrips(){
   const ts=(S.trips||[]).slice().sort((a,b)=>(b.start||'').localeCompare(a.start||''));
@@ -631,7 +635,7 @@ function tripDetail(id){
   if(!s.tx.length)h+=`<div class="empty"><p>No expenses yet. Spends you add while this is the current trip are tagged automatically.</p></div>`;
   else{
     h+=`<div class="sec"><h2>By category</h2></div><div class="box">${bars(s.cat,s.total)}</div>
-    <div class="sec"><h2>By card or payment</h2></div><div class="box">${bars(s.pay,s.total)}</div>
+    <div class="sec"><h2>By card or payment</h2><span>bar = share of credit limit</span></div><div class="box">${limitBars(s.payId,s.total)}</div>
     <div class="sec"><h2>By currency</h2></div><div class="box">${Object.entries(s.curs).map(([c,v])=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px"><span><b>${esc(F(v.f,c))}</b>${c!=='INR'?`<br><small style="color:var(--mute)">avg ₹${(v.inr/v.f).toFixed(2)} per ${esc(c)}</small>`:''}</span><span style="text-align:right"><b style="font-family:var(--hd)">${R(v.inr+v.fee)}</b>${v.fee?`<br><small style="color:var(--mute)">incl. ${R(v.fee)} charges</small>`:''}</span></div>`).join('')}</div>
     <div class="sec"><h2>By day</h2></div><div class="box">${bars(s.day,Math.max(...s.day.map(d=>d[1])),d=>fdate(d))}</div>`;
     const vc=(tr.cards||[]).map(card).filter(isVpt).sort((a,b)=>stat(b).earned-stat(a).earned||stat(b).n-stat(a).n);
