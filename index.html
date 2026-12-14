@@ -620,6 +620,7 @@ function txForm(id,cardId,tripId){
   <label class="f"><span>Trip</span><select id="tTrip"><option value="">No trip</option>${(S.trips||[]).filter(x=>x.status!=='archived'||x.id===t.tripId).map(x=>`<option value="${esc(x.id)}" ${x.id===t.tripId?'selected':''}>${esc(x.name)}${x.status==='archived'?' (archived)':''}</option>`).join('')}</select></label>
   <div id="intlBox"><div class="sw"><span>Paid by tap (Google Pay / Samsung Pay)<small>Off means swipe, chip or online</small></span><input type="checkbox" class="tg" id="tTap" ${t.tap!==false?'checked':''}></div>
   <div class="sw"><span>Counts for Power Travel<small>Turn off for spends outside the campaign rules</small></span><input type="checkbox" class="tg" id="tElig" ${t.elig!==false?'checked':''}></div></div>
+  <div class="sw"><span>${id?'Make copies':'How many times'}<small>${id?'Add identical copies of this expense, e.g. repeated small taps':'Adds this many identical transactions, e.g. 20 × AED 1 taps'}</small></span><span style="display:flex;align-items:center;gap:6px;flex:none"><button type="button" class="x" id="rMinus" aria-label="Fewer">−</button><input id="tRep" inputmode="numeric" value="${id?0:1}" style="width:58px;min-height:40px;text-align:center;padding:4px"><button type="button" class="x" id="rPlus" aria-label="More">+</button></span></div>
   <button class="btn w" id="save">${id?'Save':'Add expense'}</button>
   ${id?'<button class="btn warn w" id="del" style="margin-top:10px">Delete</button>':''}`;
   openSheet(h,s=>{
@@ -638,12 +639,17 @@ function txForm(id,cardId,tripId){
       q('#tConv').innerHTML=`<b>${R(a*r+fee)}</b>${fee?` <span style="color:var(--mute)">= ${R(a*r)} + ${R(fee)} charges</span>`:''}${foreign&&c&&!c.markup?'<br><span style="color:var(--mute)">Add the card\'s forex markup % to fill charges automatically</span>':''}`};
     q('#tCur').onchange=()=>{rateEdited=false;feeEdited=false;calc()};q('#tCard').onchange=()=>{feeEdited=false;calc()};q('#tAmt').oninput=calc;calc();
     setTimeout(()=>{if(!id)q('#tAmt').focus()},300);
+    const rep=()=>Math.max(id?0:1,Math.min(200,Math.round(num(q('#tRep').value))));
+    const lbl=()=>{const n=rep();q('#save').textContent=id?(n?`Save + add ${n} cop${n===1?'y':'ies'}`:'Save'):(n>1?`Add ${n} expenses`:'Add expense')};
+    q('#rMinus').onclick=()=>{q('#tRep').value=Math.max(id?0:1,rep()-1);lbl()};q('#rPlus').onclick=()=>{q('#tRep').value=rep()+1;lbl()};q('#tRep').oninput=lbl;
     q('#save').onclick=()=>{
       const a=num(q('#tAmt').value),cu=q('#tCur').value;if(!a){toast('Enter an amount');return}
       const r=cu==='INR'?1:num(q('#tRate').value);if(!r){toast('Enter a rate for '+cu);return}
       const cid=q('#tCard').value,isCard=!!card(cid);
       Object.assign(t,{cardId:cid,amt:a,cur:cu,rate:r,inr:a*r,fee:cu==='INR'?0:num(q('#tFee').value),merchant:q('#tMer').value.trim(),cat:q('#tCat').value,tripId:q('#tTrip').value,date:q('#tDate').value||today(),intl:cu!=='INR'&&isCard,tap:q('#tTap').checked,elig:isCard&&q('#tElig').checked});
-      if(id)S.txns=S.txns.map(x=>x.id===id?t:x);else{t.id=uid();t.ts=Date.now();S.txns.push(t)}
+      const n=rep();
+      if(id){S.txns=S.txns.map(x=>x.id===id?t:x);for(let i=0;i<n;i++)S.txns.push({...t,id:uid(),ts:Date.now()+i+1})}
+      else{t.id=uid();t.ts=Date.now();S.txns.push(t);for(let i=1;i<n;i++)S.txns.push({...t,id:uid(),ts:Date.now()+i})}
       S.lastCur=cu;if(isCard)S.lastCard=cid;save();closeSheet();render();
       if(t.tripId&&!id&&tripId)setTimeout(()=>tripDetail(t.tripId),320);
       const c=card(t.cardId);if(!id&&isVpt(c)&&t.intl){const st=stat(c);toast(st.maxed?c.nick+' is now maxed':`${c.nick}: ${st.n}/${V().msN} taps · ${R(st.earned)} earned`)}else toast(id?'Saved':'Added');
