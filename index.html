@@ -227,7 +227,7 @@ function vptTx(c){const v=V();return S.txns.filter(t=>t.cardId===c.id&&t.intl&&t
 function reward(a,b,n){const v=V();let r=a*v.tap/100+b*v.base/100;if(n>=v.msN)r+=Math.min(a+b,v.msBase)*v.ms/100;return Math.min(r,v.cap)}
 function need(a,b,n){const v=V();if(reward(a,b,n)>=v.cap-0.5)return 0;let lo=0,hi=v.cap/(v.tap/100)+10;for(let i=0;i<60;i++){const m=(lo+hi)/2;reward(a+m,b,n)>=v.cap-0.5?hi=m:lo=m}return Math.ceil(hi)}
 function stat(c){
-  const v=V(),tx=vptTx(c);let a=0,b=0;for(const t of tx)t.tap!==false?a+=t.inr:b+=t.inr;
+  const v=V(),tx=vptTx(c);let a=0,b=0;const amt=t=>t.inr+(S.set.feeVpt?(t.fee||0):0);for(const t of tx)t.tap!==false?a+=amt(t):b+=amt(t);
   const n=tx.length,earned=reward(a,b,n),tapsLeft=Math.max(0,v.msN-n);
   const needMs=need(a,b,v.msN),needNo=n>=v.msN?needMs:need(a,b,0);
   return{a,b,n,spend:a+b,earned,tapsLeft,needMs,needNo,maxed:earned>=v.cap-0.5,tapsSkip:n<v.msN&&needNo===0};
@@ -779,6 +779,7 @@ function settings(){
   <div class="three"><label class="f"><span>Tap rate %</span><input id="vTap" inputmode="decimal" value="${v.tap}"></label><label class="f"><span>Base rate %</span><input id="vBase" inputmode="decimal" value="${v.base}"></label><label class="f"><span>Cap ₹</span><input id="vCap" inputmode="numeric" value="${v.cap}"></label></div>
   <div class="three"><label class="f"><span>Milestone taps</span><input id="vN" inputmode="numeric" value="${v.msN}"></label><label class="f"><span>Milestone %</span><input id="vMs" inputmode="decimal" value="${v.ms}"></label><label class="f"><span>On first ₹</span><input id="vMb" inputmode="numeric" value="${v.msBase}"></label></div>
   <div class="two"><label class="f"><span>Campaign start</span><input type="date" id="vS" value="${esc(v.start)}"></label><label class="f"><span>Campaign end</span><input type="date" id="vE" value="${esc(v.end)}"></label></div>
+  <div class="sw"><span>Count forex charges toward Power Travel<small>Off: rewards on the spend amount only. Visa's terms pay on the transaction amount, and banks usually post markup + GST as a separate charge that doesn't earn.</small></span><input type="checkbox" class="tg" id="vFee" ${S.set.feeVpt?'checked':''}></div>
   <label class="f"><span>Smallest split transaction (₹)</span><input id="vMin" inputmode="numeric" value="${S.set.minTxn}"></label>
   <button class="btn w" id="sV">Save rules</button>
   <div class="sec"><h2>Forex charges</h2></div>
@@ -804,7 +805,7 @@ function settings(){
       ins.filter(i=>card(i.dataset.mk)?.kind==='addon'&&i.value!==i.defaultValue).forEach(i=>{card(i.dataset.mk).markup=val(i)});
       const n=recalcFees();
       save();render();toast('Charges saved'+(n?', '+n+' expense'+(n===1?'':'s')+' updated':''))};
-    q('#sV').onclick=()=>{Object.assign(S.set.vpt,{tap:num(q('#vTap').value),base:num(q('#vBase').value),cap:num(q('#vCap').value),msN:Math.max(1,Math.round(num(q('#vN').value))),ms:num(q('#vMs').value),msBase:num(q('#vMb').value),start:q('#vS').value,end:q('#vE').value});S.set.minTxn=num(q('#vMin').value)||1;save();render();toast('Rules saved')};
+    q('#sV').onclick=()=>{Object.assign(S.set.vpt,{tap:num(q('#vTap').value),base:num(q('#vBase').value),cap:num(q('#vCap').value),msN:Math.max(1,Math.round(num(q('#vN').value))),ms:num(q('#vMs').value),msBase:num(q('#vMb').value),start:q('#vS').value,end:q('#vE').value});S.set.minTxn=num(q('#vMin').value)||1;S.set.feeVpt=q('#vFee').checked;save();render();toast('Rules saved')};
     q('#sSens').onchange=e=>{if(e.target.checked){S.set.sensitive=true;save();toast('Full number and CVV fields on')}else{const has=S.cards.some(c=>c.number||c.cvv);if(has&&!e.target.dataset.sure){e.target.checked=true;e.target.dataset.sure=1;toast('Toggle again to erase stored numbers and CVVs');return}S.cards.forEach(c=>{delete c.number;delete c.cvv});S.set.sensitive=false;save();toast('Full numbers and CVVs erased')}};
     const dump=()=>JSON.stringify({...S,plan:null},null,1);
     q('#sExp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='card-tracker-'+today()+'.json';a.click();toast('Backup saved')};
