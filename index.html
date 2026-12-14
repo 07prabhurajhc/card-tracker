@@ -31,6 +31,7 @@ h1,h2,h3{font-family:var(--hd);margin:0;line-height:1.1}
 .ib svg{width:22px;height:22px}
 main{padding:16px 16px calc(env(safe-area-inset-bottom) + 100px);max-width:720px;margin:0 auto}
 .hero{background:var(--g);color:#fff;margin:-16px -16px 16px;padding:4px 18px 22px}
+.seg+.hero{margin:0 0 16px;border-radius:18px;padding:16px 18px}
 .hero .big{font:700 34px/1.05 var(--hd)}
 .hero .row{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
 .hero .k{font-size:12px;color:var(--lime);opacity:.85}.hero .v{font:600 18px var(--hd)}
@@ -146,7 +147,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <main id="main"></main>
 <nav id="nav">
   <button data-v="cards" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/></svg>Cards</button>
-  <button data-v="vpt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 16l20-6-9 12-2-6-9 0z"/></svg>Travel</button>
+  <button data-v="vpt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 16l20-6-9 12-2-6-9 0z"/></svg>Trips</button>
   <button data-v="add" aria-label="Add transaction"><span class="plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>
   <button data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M4 12h16M4 18h7"/><circle cx="18" cy="6" r="2"/><circle cx="15" cy="18" r="2"/></svg>Split</button>
   <button data-v="txns"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Activity</button>
@@ -174,8 +175,8 @@ const num=v=>{const n=parseFloat(String(v).replace(/[, ]/g,''));return isFinite(
 const fdate=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})};
 
 let S=load();
-let view='cards',txFilter='all',cardFilter='all';
-function blank(){return{cards:[],txns:[],plan:null,fx:{rates:{},ts:0,src:''},manual:{},lastCur:'AED',set:{sensitive:false,minTxn:100,vpt:{...DEF_VPT}}}}
+let view='cards',txFilter='all',cardFilter='all',travelSeg='trips';
+function blank(){return{cards:[],txns:[],trips:[],curTrip:'',plan:null,fx:{rates:{},ts:0,src:''},manual:{},lastCur:'AED',set:{sensitive:false,minTxn:100,vpt:{...DEF_VPT}}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.cards){const b=blank();return{...b,...d,set:{...b.set,...d.set,vpt:{...DEF_VPT,...(d.set||{}).vpt}},fx:{...b.fx,...d.fx}}}}catch(e){}return blank()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2400)}
@@ -283,7 +284,7 @@ function nextStep(s){const v=V();
 }
 function dots(c,s,ro){const v=V();let h='<div class="dots">';for(let i=0;i<v.msN;i++){const on=i<s.n||s.tapsSkip;h+=ro?`<span class="dot ${on?'on':''}">${on?svgTick:i+1}</span>`:`<button class="dot ${on?'on':''}" data-quick="${esc(c.id)}" aria-label="Transaction ${i+1}">${on?svgTick:i+1}</button>`}return h+'</div>'}
 function vTxns(){
-  let h=`<div class="filters"><button data-f="all" class="${txFilter==='all'?'on':''}">All</button>${S.cards.map(c=>`<button data-f="${esc(c.id)}" class="${txFilter===c.id?'on':''}">${esc(c.nick)}</button>`).join('')}</div>`;
+  let h=`<div class="filters"><button data-f="all" class="${txFilter==='all'?'on':''}">All</button>${[...S.cards.filter(c=>S.txns.some(t=>t.cardId===c.id)).map(c=>[c.id,c.nick]),...Object.entries(PAYS).filter(([k])=>S.txns.some(t=>t.cardId===k))].map(([k,n])=>`<button data-f="${esc(k)}" class="${txFilter===k?'on':''}">${esc(n)}</button>`).join('')}</div>`;
   const list=S.txns.filter(t=>txFilter==='all'||t.cardId===txFilter).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
   if(!list.length)return h+`<div class="empty"><h3>No transactions yet</h3><p>Tap + to log a spend. Foreign amounts convert to INR at the live rate.</p></div>`;
   const tot=list.reduce((a,t)=>a+t.inr,0);
@@ -291,7 +292,7 @@ function vTxns(){
   let d='';h+='<div class="box" style="margin-top:10px;padding:2px 14px">';
   for(const t of list){const c=card(t.cardId);
     if(t.date!==d){if(d)h+='</div><div class="box" style="margin-top:4px;padding:2px 14px">';d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
-    h+=`<div class="tx" data-tx="${esc(t.id)}"><span class="chip" style="background:${esc(c?.color||'#888')};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${esc(c?.nick||'Deleted card')}${t.intl?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}${t.intl&&t.elig===false?' · not VPT':''}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`;
+    h+=`<div class="tx" data-tx="${esc(t.id)}"><span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${esc(payName(t))}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}${t.intl&&t.elig===false?' · not VPT':''}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`;
   }
   return h+'</div>';
 }
@@ -300,7 +301,7 @@ function vPlan(){
   let h=`<div class="box"><h2 style="font-size:20px;margin-bottom:4px">Split a big spend</h2><p class="hint" style="margin:0 0 12px">Enter the amount and the app splits it by each card's daily limit, the ${V().msN}-tap milestone and the ${L(V().cap)} cap.</p>
   <div class="two"><label class="f"><span>Amount</span><input id="pAmt" inputmode="decimal" placeholder="e.g. 50000" value="${esc(S.plan?.amt||'')}"></label><label class="f"><span>Currency</span><select id="pCur">${CURS.map(c=>`<option ${c===(S.plan?.cur||S.lastCur)?'selected':''}>${c}</option>`).join('')}</select></label></div>
   <div class="conv" id="pConv"></div>
-  <label class="f"><span>Use</span><select id="pCard"><option value="auto">Best mix of my Visa cards</option>${vc.map(c=>`<option value="${esc(c.id)}" ${S.plan?.card===c.id?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}</select></label>
+  <label class="f"><span>Use</span><select id="pCard"><option value="auto">${curTrip()?.cards?.length?"Best mix of cards on "+esc(curTrip().name):"Best mix of my Visa cards"}</option>${vc.map(c=>`<option value="${esc(c.id)}" ${S.plan?.card===c.id?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}</select></label>
   <div class="sw"><span>Aim for the ${V().msN}-tap milestone<small>Split into enough transactions to finish the taps when it earns more</small></span><input type="checkbox" class="tg" id="pTaps" ${S.plan?.taps===false?'':'checked'}></div>
   <label class="f"><span>Start date</span><input type="date" id="pDate" value="${esc(S.plan?.date||today())}"></label>
   <button class="btn w" id="pGo">Make split plan</button></div>`;
@@ -336,7 +337,7 @@ function makePlan(){
   if(!amt){toast('Enter an amount');return}
   const r=rate(cur);if(!r){toast('No rate for '+cur+'. Add one in Settings');return}
   let X=amt*r;const out=[];
-  const list=sel==='auto'?S.cards.filter(isVpt).filter(c=>!stat(c).maxed).sort((a,b)=>{const sa=stat(a),sb=stat(b);return (sa.tapsLeft===0?0:1)-(sb.tapsLeft===0?0:1)||sa.needMs-sb.needMs}):[card(sel)].filter(Boolean);
+  const ctc=curTrip()?.cards||[];const list=sel==='auto'?S.cards.filter(isVpt).filter(c=>!ctc.length||ctc.includes(c.id)).filter(c=>!stat(c).maxed).sort((a,b)=>{const sa=stat(a),sb=stat(b);return (sa.tapsLeft===0?0:1)-(sb.tapsLeft===0?0:1)||sa.needMs-sb.needMs}):[card(sel)].filter(Boolean);
   for(const c of list){if(X<1)break;const p=planCard(c,X,cur,taps,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
   S.plan={amt,cur,card:sel,taps,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
   setTimeout(()=>document.querySelector('.plan')?.scrollIntoView({behavior:'smooth'}),50);
@@ -358,17 +359,20 @@ function planHTML(P){
 
 /* ---------- main render ---------- */
 function render(){
-  const titles={cards:'Cards',vpt:'Power Travel',plan:'Smart split',txns:'Activity'};
+  const titles={cards:'Cards',vpt:travelSeg==='trips'?'Trips':'Power Travel',plan:'Smart split',txns:'Activity'};
   $('#ttl').textContent=titles[view];
   const m=$('#main');
-  m.innerHTML=view==='cards'?vCards():view==='vpt'?vVpt():view==='plan'?vPlan():vTxns();
+  m.innerHTML=view==='cards'?vCards():view==='vpt'?`<div class="seg" style="margin-bottom:14px"><button data-seg="trips" class="${travelSeg==='trips'?'on':''}">Trips</button><button data-seg="vpt" class="${travelSeg==='vpt'?'on':''}">Power Travel</button></div>`+(travelSeg==='trips'?vTrips():vVpt()):view==='plan'?vPlan():vTxns();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()}}
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
+  const t=e.target.closest('[data-seg],[data-trip],#newTrip,#newTrip2,[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
   if(t.closest('nav')){const v=t.dataset.v;if(v==='add')return txForm();view=v;render();scrollTo(0,0);return}
   if(t.id==='addCard')return cardForm();
+  if(t.id==='newTrip'||t.id==='newTrip2')return tripForm();
+  if(t.dataset.seg){travelSeg=t.dataset.seg;render();return}
+  if(t.dataset.trip)return tripDetail(t.dataset.trip);
   if(t.id==='gear')return settings();
   if(t.dataset.quick){e.stopPropagation();return txForm(null,t.dataset.quick)}
   if(t.dataset.card&&!t.closest('#sheet'))return cardDetail(t.dataset.card);
@@ -463,36 +467,139 @@ function cardForm(id){
 }
 function luhn(n){let s=0,alt=false;for(let i=n.length-1;i>=0;i--){let d=+n[i];if(alt){d*=2;if(d>9)d-=9}s+=d;alt=!alt}return s%10===0}
 
-function txForm(id,cardId){
+/* ---------- trips ---------- */
+const CATS=['Flights','Hotel','Food & drinks','Shopping','Transport','Activities','Visa & insurance','Forex & fees','Other'];
+const PAYS={'pay:cash':'Cash','pay:forex':'Forex card','pay:other':'UPI / other'};
+const trip=id=>(S.trips||[]).find(t=>t.id===id);
+const curTrip=()=>{const t=trip(S.curTrip);return t&&t.status!=='archived'?t:null};
+const payName=t=>PAYS[t.cardId]||card(t.cardId)?.nick||'Deleted card';
+const payColor=t=>card(t.cardId)?.color||(t.cardId==='pay:cash'?'#2fb47c':t.cardId==='pay:forex'?'#ff6f59':'#888');
+const tripTx=tr=>S.txns.filter(t=>t.tripId===tr.id);
+const tot=t=>t.inr+(t.fee||0);
+function tripDays(tr){if(!tr.start||!tr.end)return 0;const [a,b]=[tr.start,tr.end].map(d=>{const[y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd)});return Math.round((b-a)/864e5)+1}
+function tripSum(tr){
+  const tx=tripTx(tr),by=(f)=>{const m={};for(const t of tx){const k=f(t);m[k]=(m[k]||0)+tot(t)}return Object.entries(m).sort((a,b)=>b[1]-a[1])};
+  const curs={};for(const t of tx){const c=curs[t.cur]=curs[t.cur]||{f:0,inr:0,fee:0};c.f+=t.amt;c.inr+=t.inr;c.fee+=t.fee||0}
+  return{tx,total:tx.reduce((a,t)=>a+tot(t),0),base:tx.reduce((a,t)=>a+t.inr,0),fees:tx.reduce((a,t)=>a+(t.fee||0),0),
+    intl:tx.filter(t=>t.intl).reduce((a,t)=>a+tot(t),0),cat:by(t=>t.cat||'Other'),pay:by(t=>payName(t)),day:by(t=>t.date).sort((a,b)=>a[0].localeCompare(b[0])),curs};
+}
+function bars(list,total,fmt){return list.map(([k,v])=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px;gap:10px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fmt?fmt(k):k)}</span><b style="font-family:var(--hd)">${R(v)}</b></div><div class="bar" style="margin-top:4px;height:6px"><i style="width:${total?v/total*100:0}%"></i></div></div>`).join('')}
+function vTrips(){
+  const ts=(S.trips||[]).slice().sort((a,b)=>(b.start||'').localeCompare(a.start||''));
+  const act=ts.filter(t=>t.status!=='archived'),arc=ts.filter(t=>t.status==='archived');
+  const row=tr=>{const s=tripSum(tr);return `<button class="mini" data-trip="${esc(tr.id)}" style="display:block"><div style="display:flex;gap:12px;align-items:center"><span><b>${esc(tr.name)}${tr.id===S.curTrip&&tr.status!=='archived'?'<span class="pill ok">Current</span>':''}</b><small>${esc(tr.dest||'')}${tr.start?' · '+fdate(tr.start).slice(5)+(tr.end?' – '+fdate(tr.end).slice(5):''):''}</small></span><span class="r"><b style="color:var(--ink);font-family:var(--hd);font-size:16px">${R(s.total)}</b><br>${s.tx.length} expenses · ${(tr.cards||[]).length} cards</span></div></button>`};
+  let h=`<div class="sec" style="margin-top:6px"><h2>Trips</h2><button class="btn ghost" id="newTrip" style="min-height:40px">+ Trip</button></div>`;
+  if(!ts.length)return h+`<div class="empty"><h3>Plan your first trip</h3><p>Tag the cards you're taking, log every expense on any card, cash or forex card, and get the full cost with forex charges at the end.</p><button class="btn" id="newTrip2">Create a trip</button></div>`;
+  h+=act.length?`<div class="list">${act.map(row).join('')}</div>`:'<p class="hint">No active trips.</p>';
+  if(arc.length)h+=`<details><summary>Archived trips (${arc.length})</summary><div class="list">${arc.map(row).join('')}</div></details>`;
+  return h;
+}
+function tripForm(id){
+  const tr=id?{...trip(id),cards:[...(trip(id).cards||[])]}:{status:'active',cards:[],start:today()};
+  const isCur=id?S.curTrip===id:true;
+  const groups=[...primaries(),...S.cards.filter(c=>c.kind==='addon'&&!card(c.primaryId))];
+  const opt=c=>`<label class="sw" style="padding:6px 0;margin:0;cursor:pointer"><span style="display:flex;gap:10px;align-items:center"><span class="chip" style="background:${esc(c.color)};width:30px;height:20px"></span><span>${esc(c.nick)}<small>${esc(c.network)} · ${esc(masked(c))}${c.ctype==='Debit'?' · Debit':''}</small></span></span><input type="checkbox" class="tg" data-tc="${esc(c.id)}" ${tr.cards.includes(c.id)?'checked':''}></label>`;
+  const h=`<div class="sh"><h2>${id?'Edit trip':'New trip'}</h2><button class="x" aria-label="Close">×</button></div>
+  <label class="f"><span>Trip name</span><input id="rName" value="${esc(tr.name||'')}" placeholder="Dubai, Dec 2026"></label>
+  <label class="f"><span>Destination</span><input id="rDest" value="${esc(tr.dest||'')}" placeholder="UAE"></label>
+  <div class="two"><label class="f"><span>Start</span><input type="date" id="rS" value="${esc(tr.start||'')}"></label><label class="f"><span>End</span><input type="date" id="rE" value="${esc(tr.end||'')}"></label></div>
+  <label class="f"><span>Budget (₹, optional)</span><input id="rB" inputmode="numeric" value="${esc(tr.budget||'')}"></label>
+  <div class="sw"><span>Current trip<small>New expenses are tagged to it and Split uses its cards</small></span><input type="checkbox" class="tg" id="rCur" ${isCur?'checked':''}></div>
+  <div class="sec" style="margin-top:8px"><h2 style="font-size:17px">Cards on this trip</h2><button class="btn ghost" id="rVisa" style="min-height:36px;font-size:14px">Pick all Visa</button></div>
+  <div class="box" style="padding:4px 12px">${groups.map(p=>opt(p)+(p.kind==='addon'?'':addonsOf(p.id).map(a=>`<div style="padding-left:18px">${opt(a)}</div>`).join(''))).join('')||'<p class="hint">Add cards first.</p>'}</div>
+  <button class="btn w" id="save" style="margin-top:14px">${id?'Save trip':'Create trip'}</button>
+  ${id?`<div class="two" style="margin-top:10px"><button class="btn ghost" id="rArc">${tr.status==='archived'?'Restore trip':'Archive trip'}</button><button class="btn warn" id="rDel">Delete</button></div>`:''}`;
+  openSheet(h,s=>{const q=x=>s.querySelector(x);
+    q('#rVisa').onclick=()=>s.querySelectorAll('[data-tc]').forEach(i=>{if(isVpt(card(i.dataset.tc)))i.checked=true});
+    q('#save').onclick=()=>{
+      tr.name=q('#rName').value.trim();if(!tr.name){toast('Name the trip');return}
+      Object.assign(tr,{dest:q('#rDest').value.trim(),start:q('#rS').value,end:q('#rE').value,budget:num(q('#rB').value)||'',cards:[...s.querySelectorAll('[data-tc]:checked')].map(i=>i.dataset.tc)});
+      if(tr.end&&tr.start&&tr.end<tr.start){toast('End is before start');return}
+      S.trips=S.trips||[];if(id)S.trips=S.trips.map(x=>x.id===id?tr:x);else{tr.id=uid();S.trips.push(tr)}
+      if(q('#rCur').checked)S.curTrip=tr.id;else if(S.curTrip===tr.id)S.curTrip='';
+      save();closeSheet();travelSeg='trips';render();tripDetail(tr.id);
+    };
+    const a=q('#rArc');if(a)a.onclick=()=>{const t=trip(id);t.status=t.status==='archived'?'active':'archived';if(t.status==='archived'&&S.curTrip===id)S.curTrip='';save();closeSheet();render();toast(t.status==='archived'?'Trip archived':'Trip restored')};
+    const d=q('#rDel');if(d)d.onclick=()=>{if(d.dataset.sure){S.trips=S.trips.filter(x=>x.id!==id);S.txns.forEach(t=>{if(t.tripId===id)delete t.tripId});if(S.curTrip===id)S.curTrip='';save();closeSheet();render();toast('Trip deleted, expenses kept')}else{d.dataset.sure=1;d.textContent='Tap again'}};
+  });
+}
+function tripText(tr){const s=tripSum(tr),L2=(l)=>l.map(([k,v])=>`  ${k}: ${R(v)}`).join('\n');
+  return `${tr.name}${tr.dest?' ('+tr.dest+')':''}\n${tr.start?fdate(tr.start):''}${tr.end?' to '+fdate(tr.end):''}\n\nTotal: ${R(s.total)}\n  Spends: ${R(s.base)}\n  Forex charges: ${R(s.fees)}\n  International: ${R(s.intl)}\n${tr.budget?'Budget: '+R(tr.budget)+'\n':''}\nBy category\n${L2(s.cat)}\n\nBy card / payment\n${L2(s.pay)}\n\nBy currency\n${Object.entries(s.curs).map(([c,v])=>`  ${c}: ${F(v.f,c)} = ${R(v.inr)}${c!=='INR'?' (avg '+(v.inr/v.f).toFixed(2)+')':''}${v.fee?' + '+R(v.fee)+' charges':''}`).join('\n')}\n\nBy day\n${L2(s.day.map(([d,v])=>[fdate(d),v]))}\n\nExpenses\n${s.tx.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(t=>`  ${t.date}  ${t.merchant||t.cat||'Spend'}  ${t.cur!=='INR'?F(t.amt,t.cur)+' = ':''}${R(t.inr)}${t.fee?' + '+R(t.fee):''}  [${payName(t)}]`).join('\n')}`}
+function tripDetail(id){
+  const tr=trip(id);if(!tr)return;const s=tripSum(tr),days=tripDays(tr);
+  let h=`<div class="sh"><h2>${esc(tr.name)}</h2><button class="x" aria-label="Close">×</button></div>
+  <p class="hint" style="margin-top:-8px">${esc(tr.dest||'')}${tr.start?' · '+fdate(tr.start):''}${tr.end?' – '+fdate(tr.end):''}${tr.status==='archived'?' · <b>Archived</b>':tr.id===S.curTrip?' · <b style="color:var(--acc)">Current trip</b>':''}</p>
+  <div class="hero" style="margin:0 0 12px;border-radius:18px;padding:16px"><div class="k">Total trip cost</div><div class="big">${R(s.total)}</div><div class="row"><div><div class="k">Spends</div><div class="v">${R(s.base)}</div></div><div><div class="k">Forex charges</div><div class="v">${R(s.fees)}</div></div>${days?`<div><div class="k">Per day (${days})</div><div class="v">${R(s.total/days)}</div></div>`:''}</div>
+  ${tr.budget?`<div class="vline" style="color:var(--lime)"><span>Budget ${R(tr.budget)}</span><div class="bar" style="background:rgba(255,255,255,.2)"><i style="width:${Math.min(100,s.total/tr.budget*100)}%;background:${s.total>tr.budget?'var(--coral)':'var(--lime)'}"></i></div><span>${s.total>tr.budget?'over':R(tr.budget-s.total)+' left'}</span></div>`:''}</div>
+  <div class="two"><button class="btn" id="tAdd">Add expense</button><button class="btn ghost" id="tEdit">Edit trip</button></div>`;
+  if(!s.tx.length)h+=`<div class="empty"><p>No expenses yet. Spends you add while this is the current trip are tagged automatically.</p></div>`;
+  else{
+    h+=`<div class="sec"><h2>By category</h2></div><div class="box">${bars(s.cat,s.total)}</div>
+    <div class="sec"><h2>By card or payment</h2></div><div class="box">${bars(s.pay,s.total)}</div>
+    <div class="sec"><h2>By currency</h2></div><div class="box">${Object.entries(s.curs).map(([c,v])=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px"><span><b>${esc(F(v.f,c))}</b>${c!=='INR'?`<br><small style="color:var(--mute)">avg ₹${(v.inr/v.f).toFixed(2)} per ${esc(c)}</small>`:''}</span><span style="text-align:right"><b style="font-family:var(--hd)">${R(v.inr+v.fee)}</b>${v.fee?`<br><small style="color:var(--mute)">incl. ${R(v.fee)} charges</small>`:''}</span></div>`).join('')}</div>
+    <div class="sec"><h2>By day</h2></div><div class="box">${bars(s.day,Math.max(...s.day.map(d=>d[1])),d=>fdate(d))}</div>`;
+    const vc=(tr.cards||[]).map(card).filter(isVpt).sort((a,b)=>stat(b).earned-stat(a).earned||stat(b).n-stat(a).n);
+    if(vc.length)h+=`<div class="sec"><h2>Power Travel on trip cards</h2></div><div class="list">${vc.map(c=>{const st=stat(c);return `<button class="mini" data-card="${esc(c.id)}" style="display:block"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><span><b>${esc(c.nick)}</b><small>${st.n}/${V().msN} taps</small></span><span class="r"><b style="color:var(--ink)">${R(st.earned)}</b><br>of ${L(V().cap)}</span></div></button>`}).join('')}</div>`;
+    let d='';h+=`<div class="sec"><h2>Expenses</h2><span>${s.tx.length}</span></div><div class="box" style="padding:2px 14px">`;
+    for(const t of s.tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts)){if(t.date!==d){d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
+      h+=`<div class="tx" data-tx="${esc(t.id)}"><span class="chip" style="background:${esc(payColor(t))};width:10px;height:36px;border-radius:4px"></span><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${esc(t.cat||'Other')} · ${esc(payName(t))}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}${t.fee?' +fees':''}</small></div></div>`}
+    h+='</div>';
+  }
+  h+=`<div class="two" style="margin-top:16px"><button class="btn ghost" id="tCopy">Copy summary</button><button class="btn ghost" id="tArc">${tr.status==='archived'?'Restore trip':'Archive trip'}</button></div>`;
+  openSheet(h,sh=>{const q=x=>sh.querySelector(x);
+    q('#tAdd').onclick=()=>txForm(null,null,tr.id);q('#tEdit').onclick=()=>tripForm(tr.id);
+    sh.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
+    sh.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>cardDetail(b.dataset.card));
+    q('#tCopy').onclick=()=>navigator.clipboard?.writeText(tripText(tr)).then(()=>toast('Summary copied'),()=>toast('Copy not allowed here'));
+    q('#tArc').onclick=()=>{tr.status=tr.status==='archived'?'active':'archived';if(tr.status==='archived'&&S.curTrip===tr.id)S.curTrip='';save();render();tripDetail(tr.id);toast(tr.status==='archived'?'Archived':'Restored')};
+  });
+}
+
+function txForm(id,cardId,tripId){
   if(!S.cards.length){toast('Add a card first');return cardForm()}
-  const t=id?{...S.txns.find(x=>x.id===id)}:{cardId:cardId||S.lastCard||S.cards[0].id,cur:S.lastCur||'AED',date:today(),tap:true,elig:true};
-  if(!card(t.cardId))t.cardId=S.cards[0].id;
-  const h=`<div class="sh"><h2>${id?'Edit spend':'Add spend'}</h2><button class="x" aria-label="Close">×</button></div>
-  <label class="f"><span>Card</span><select id="tCard">${S.cards.map(c=>`<option value="${esc(c.id)}" ${c.id===t.cardId?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}${c.kind==='addon'?' (add-on)':''}</option>`).join('')}</select></label>
+  const ct=curTrip();
+  const t=id?{...S.txns.find(x=>x.id===id)}:{cardId:cardId||S.lastCard||S.cards[0].id,cur:S.lastCur||'AED',date:today(),tap:true,elig:true,tripId:tripId||(ct?ct.id:''),cat:'Shopping'};
+  if(!card(t.cardId)&&!PAYS[t.cardId])t.cardId=S.cards[0].id;
+  const tr=trip(t.tripId);
+  const tripCards=tr&&tr.cards&&tr.cards.length?tr.cards.map(card).filter(Boolean):[];
+  const others=S.cards.filter(c=>!tripCards.includes(c));
+  const o=c=>`<option value="${esc(c.id)}" ${c.id===t.cardId?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`;
+  const h=`<div class="sh"><h2>${id?'Edit expense':'Add expense'}</h2><button class="x" aria-label="Close">×</button></div>
+  <label class="f"><span>Paid with</span><select id="tCard">${tripCards.length?`<optgroup label="Trip cards">${tripCards.map(o).join('')}</optgroup><optgroup label="Other cards">${others.map(o).join('')}</optgroup>`:S.cards.map(o).join('')}<optgroup label="Not a card">${Object.entries(PAYS).map(([k,v])=>`<option value="${k}" ${k===t.cardId?'selected':''}>${v}</option>`).join('')}</optgroup></select></label>
   <div class="two"><label class="f"><span>Amount</span><input id="tAmt" inputmode="decimal" value="${esc(t.amt||'')}" placeholder="0.00"></label><label class="f"><span>Currency</span><select id="tCur">${CURS.map(c=>`<option ${c===t.cur?'selected':''}>${c}</option>`).join('')}</select></label></div>
   <div class="conv" id="tConv"></div>
+  <div class="two" id="fxBox"><label class="f"><span>Rate (₹ per unit)</span><input id="tRate" inputmode="decimal"></label><label class="f"><span>Forex charges (₹)</span><input id="tFee" inputmode="decimal" placeholder="0"></label></div>
   <label class="f"><span>Merchant / note</span><input id="tMer" value="${esc(t.merchant||'')}" placeholder="Dubai Mall"></label>
-  <label class="f"><span>Date</span><input type="date" id="tDate" value="${esc(t.date)}"></label>
+  <div class="two"><label class="f"><span>Category</span><select id="tCat">${CATS.map(c=>`<option ${c===(t.cat||'Other')?'selected':''}>${c}</option>`).join('')}</select></label><label class="f"><span>Date</span><input type="date" id="tDate" value="${esc(t.date)}"></label></div>
+  <label class="f"><span>Trip</span><select id="tTrip"><option value="">No trip</option>${(S.trips||[]).filter(x=>x.status!=='archived'||x.id===t.tripId).map(x=>`<option value="${esc(x.id)}" ${x.id===t.tripId?'selected':''}>${esc(x.name)}${x.status==='archived'?' (archived)':''}</option>`).join('')}</select></label>
   <div id="intlBox"><div class="sw"><span>Paid by tap (Google Pay / Samsung Pay)<small>Off means swipe, chip or online</small></span><input type="checkbox" class="tg" id="tTap" ${t.tap!==false?'checked':''}></div>
   <div class="sw"><span>Counts for Power Travel<small>Turn off for spends outside the campaign rules</small></span><input type="checkbox" class="tg" id="tElig" ${t.elig!==false?'checked':''}></div></div>
-  <button class="btn w" id="save">${id?'Save':'Add spend'}</button>
+  <button class="btn w" id="save">${id?'Save':'Add expense'}</button>
   ${id?'<button class="btn warn w" id="del" style="margin-top:10px">Delete</button>':''}`;
   openSheet(h,s=>{
     const q=x=>s.querySelector(x);
-    const calc=()=>{const a=num(q('#tAmt').value),cu=q('#tCur').value,c=card(q('#tCard').value);
-      let r=id&&cu===t.cur&&t.rate?t.rate:rate(cu);q('#intlBox').style.display=cu==='INR'?'none':'block';
+    let rateEdited=!!(id&&t.rate&&t.cur!=='INR'),feeEdited=!!(id&&t.fee!=null);
+    if(rateEdited)q('#tRate').value=t.rate;if(feeEdited)q('#tFee').value=t.fee?Math.round(t.fee*100)/100:'';
+    q('#tRate').oninput=()=>{rateEdited=true;calc()};q('#tFee').oninput=()=>{feeEdited=true;calc()};
+    const calc=()=>{const a=num(q('#tAmt').value),cu=q('#tCur').value,c=card(q('#tCard').value),foreign=cu!=='INR';
+      q('#intlBox').style.display=foreign&&c?'block':'none';q('#fxBox').style.display=foreign?'grid':'none';
+      if(!rateEdited){const r0=rate(cu);q('#tRate').value=foreign&&r0?r0.toFixed(4):''}
+      const r=foreign?num(q('#tRate').value):1;
+      if(!feeEdited)q('#tFee').value=foreign&&c&&c.markup&&a&&r?(a*r*c.markup/100*1.18).toFixed(2):'';
+      const fee=foreign?num(q('#tFee').value):0;
       if(!a){q('#tConv').innerHTML='<span style="color:var(--mute)">INR value shows here</span>';return}
-      if(!r){q('#tConv').innerHTML='No rate for '+esc(cu)+'. Add one in Settings.';return}
-      const base=a*r,mk=cu!=='INR'&&c&&c.markup?base*c.markup/100*1.18:0;
-      q('#tConv').innerHTML=`<b>${R(base)}</b>${cu!=='INR'?` <span style="color:var(--mute)">at ${r.toFixed(4)}</span>`:''}${mk?`<br><span style="color:var(--mute)">≈ ${R(base+mk)} billed with ${esc(c.markup)}% markup + GST</span>`:''}`};
-    ['#tAmt','#tCur','#tCard'].forEach(x=>q(x).addEventListener('input',calc));q('#tCur').onchange=calc;q('#tCard').onchange=calc;calc();
+      if(!r){q('#tConv').innerHTML='No rate for '+esc(cu)+'. Enter one below or in Settings.';return}
+      q('#tConv').innerHTML=`<b>${R(a*r+fee)}</b>${fee?` <span style="color:var(--mute)">= ${R(a*r)} + ${R(fee)} charges</span>`:''}${foreign&&c&&!c.markup?'<br><span style="color:var(--mute)">Add the card\'s forex markup % to fill charges automatically</span>':''}`};
+    q('#tCur').onchange=()=>{rateEdited=false;feeEdited=false;calc()};q('#tCard').onchange=()=>{feeEdited=false;calc()};q('#tAmt').oninput=calc;calc();
     setTimeout(()=>{if(!id)q('#tAmt').focus()},300);
     q('#save').onclick=()=>{
       const a=num(q('#tAmt').value),cu=q('#tCur').value;if(!a){toast('Enter an amount');return}
-      const r=id&&cu===t.cur&&t.rate?t.rate:rate(cu);if(!r){toast('No rate for '+cu);return}
-      Object.assign(t,{cardId:q('#tCard').value,amt:a,cur:cu,rate:r,inr:a*r,merchant:q('#tMer').value.trim(),date:q('#tDate').value||today(),intl:cu!=='INR',tap:q('#tTap').checked,elig:q('#tElig').checked});
+      const r=cu==='INR'?1:num(q('#tRate').value);if(!r){toast('Enter a rate for '+cu);return}
+      const cid=q('#tCard').value,isCard=!!card(cid);
+      Object.assign(t,{cardId:cid,amt:a,cur:cu,rate:r,inr:a*r,fee:cu==='INR'?0:num(q('#tFee').value),merchant:q('#tMer').value.trim(),cat:q('#tCat').value,tripId:q('#tTrip').value,date:q('#tDate').value||today(),intl:cu!=='INR'&&isCard,tap:q('#tTap').checked,elig:isCard&&q('#tElig').checked});
       if(id)S.txns=S.txns.map(x=>x.id===id?t:x);else{t.id=uid();t.ts=Date.now();S.txns.push(t)}
-      S.lastCur=cu;S.lastCard=t.cardId;save();closeSheet();render();
+      S.lastCur=cu;if(isCard)S.lastCard=cid;save();closeSheet();render();
+      if(t.tripId&&!id&&tripId)setTimeout(()=>tripDetail(t.tripId),320);
       const c=card(t.cardId);if(!id&&isVpt(c)&&t.intl){const st=stat(c);toast(st.maxed?c.nick+' is now maxed':`${c.nick}: ${st.n}/${V().msN} taps · ${R(st.earned)} earned`)}else toast(id?'Saved':'Added');
     };
     const d=q('#del');if(d)d.onclick=()=>{S.txns=S.txns.filter(x=>x.id!==id);save();closeSheet();render();toast('Deleted')};
@@ -532,6 +639,7 @@ function settings(){
     q('#sCopy').onclick=()=>navigator.clipboard?.writeText(dump()).then(()=>toast('Backup copied'),()=>toast('Copy not allowed here'));
     const imp=txt=>{try{const d=JSON.parse(txt);if(!Array.isArray(d.cards))throw 0;let n=0;
       for(const c of d.cards){if(!c.id||!c.nick)continue;delete c.cvv;if(!S.set.sensitive)delete c.number;const i=S.cards.findIndex(x=>x.id===c.id);if(i>=0)S.cards[i]={...S.cards[i],...c};else{S.cards.push(c);n++}}
+      for(const t of d.trips||[]){S.trips=S.trips||[];if(t.id&&!S.trips.some(x=>x.id===t.id))S.trips.push(t)}
       for(const t of d.txns||[]){if(t.id&&!S.txns.some(x=>x.id===t.id))S.txns.push(t)}
       save();closeSheet();render();toast('Imported: '+n+' new card'+(n===1?'':'s'))}catch(err){toast('That is not an import or backup file')}};
     q('#sImp').onchange=async e=>imp(await e.target.files[0].text());
