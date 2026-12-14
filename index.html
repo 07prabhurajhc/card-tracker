@@ -277,15 +277,17 @@ function vVpt(){
   for(const [e,list] of Object.entries(by)){
     h+=`<div class="sec"><h2 style="font-size:16px;overflow-wrap:anywhere">${esc(e)}</h2><span>${list.length} card${list.length>1?'s':''}</span></div><div class="list">`;
     for(const c of list){const s=stat(c);
-      h+=`<button class="mini" data-card="${esc(c.id)}" style="display:block"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><span><b>${esc(c.nick)}</b><small>${esc(c.bank)} · ${esc(masked(c))}</small></span><span class="r"><b style="color:var(--ink)">${R(s.earned)}</b><br>${R(s.spend)} spent</span></div>${dots(c,s,true)}<div style="font-size:13px;color:var(--mute)">${nextStep(s)}</div></button>`}
+      h+=`<button class="mini" data-card="${esc(c.id)}" style="display:block"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><span><b>${esc(c.nick)}</b><small>${esc(c.bank)} · ${esc(masked(c))}</small></span><span class="r"><b style="color:var(--ink)">${R(s.earned)}</b><br>${R(s.spend)} spent</span></div>${dots(c,s,true)}<div style="font-size:13px;color:var(--mute)">${nextStep(s,c)}</div></button>`}
     h+='</div>';
   }
   return h;
 }
-function nextStep(s){const v=V();
+function nextStep(s,c){const v=V(),rt=c&&c.route||'auto';
   if(s.maxed)return '✓ Maxed out. Further spend earns nothing extra on this card.';
   if(s.n>=v.msN)return `Taps done. Spend ${R(s.needMs)} more to max out.`;
   if(s.tapsSkip)return 'Spend already covers the cap; taps not needed.';
+  if(rt==='taps')return `Route: ${s.tapsLeft} taps + ${R(s.needMs)} more.`;
+  if(rt==='notaps')return `Route: ${R(s.needNo)} more, no tap target.`;
   return `${s.tapsLeft} taps + ${R(s.needMs)} more, or ${R(s.needNo)} more with no tap target.`;
 }
 function dots(c,s,ro){const v=V();let h='<div class="dots">';for(let i=0;i<v.msN;i++){const on=i<s.n||s.tapsSkip;h+=ro?`<span class="dot ${on?'on':''}">${on?svgTick:i+1}</span>`:`<button class="dot ${on?'on':''}" data-quick="${esc(c.id)}" aria-label="Transaction ${i+1}">${on?svgTick:i+1}</button>`}return h+'</div>'}
@@ -320,7 +322,7 @@ function vPlan(){
   <div class="two"><label class="f"><span>Amount</span><input id="pAmt" inputmode="decimal" placeholder="e.g. 50000" value="${esc(S.plan?.amt||'')}"></label><label class="f"><span>Currency</span><select id="pCur">${CURS.map(c=>`<option ${c===(S.plan?.cur||S.lastCur)?'selected':''}>${c}</option>`).join('')}</select></label></div>
   <div class="conv" id="pConv"></div>
   <label class="f"><span>Use</span><select id="pCard"><option value="auto">${curTrip()?.cards?.length?"Best mix of cards on "+esc(curTrip().name):"Best mix of my Visa cards"}</option>${vc.map(c=>`<option value="${esc(c.id)}" ${S.plan?.card===c.id?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}</select></label>
-  <div class="sw"><span>Aim for the ${V().msN}-tap milestone<small>Split into enough transactions to finish the taps when it earns more</small></span><input type="checkbox" class="tg" id="pTaps" ${S.plan?.taps===false?'':'checked'}></div>
+  <label class="f"><span>Power Travel route</span><select id="pRoute"><option value="card">Each card's chosen route</option><option value="taps" ${S.plan?.route==='taps'?'selected':''}>${V().msN} taps + about ${L(need(0,0,V().msN))} on every card</option><option value="notaps" ${S.plan?.route==='notaps'?'selected':''}>About ${L(need(0,0,0))}, no tap target, on every card</option></select></label>
   <label class="f"><span>Start date</span><input type="date" id="pDate" value="${esc(S.plan?.date||today())}"></label>
   <button class="btn w" id="pGo">Make split plan</button></div>`;
   if(!vc.length)h+=`<div class="warnbox" style="margin-top:12px">Add a Visa card with Power Travel turned on to plan splits.</div>`;
@@ -329,15 +331,16 @@ function vPlan(){
 }
 
 /* ---------- split planner ---------- */
-function planCard(c,X,cur,taps,prefer){
+function planCard(c,X,cur,rt,prefer){
   const v=V(),s=stat(c),D=num(c.daily)||num(c.limit)||Infinity,minT=S.set.minTxn||1;
   if(s.maxed)return{use:0,k:0,note:'Already maxed'};
   let use,k,path;
   const useB=Math.min(X,s.needNo),gainB=reward(s.a+useB,s.b,s.n)-s.earned;
   if(s.tapsLeft===0||s.tapsSkip){use=Math.min(X,s.needMs);path='cap';}
   else{
-    const useA=Math.min(X,s.needMs),gainA=reward(s.a+useA,s.b,v.msN)-s.earned,okA=taps&&useA/s.tapsLeft>=minT;
-    if(okA&&(gainA>gainB+0.5||(Math.abs(gainA-gainB)<=0.5&&prefer==='less'&&useA<useB))){use=useA;path='taps'}
+    const useA=Math.min(X,s.needMs),gainA=reward(s.a+useA,s.b,v.msN)-s.earned,okA=useA/s.tapsLeft>=minT;
+    if(rt==='taps'){use=useA;path='taps'}else if(rt==='notaps'){use=useB;path='notaps'}
+    else if(okA&&(gainA>gainB+0.5||(Math.abs(gainA-gainB)<=0.5&&prefer==='less'&&useA<useB))){use=useA;path='taps'}
     else{use=useB;path='notaps'}
   }
   if(use<=0)return{use:0,k:0};
@@ -351,13 +354,13 @@ function planCard(c,X,cur,taps,prefer){
   return{use,k,path,pieces,gain,days:day+1,D};
 }
 function makePlan(){
-  const amt=num($('#pAmt').value),cur=$('#pCur').value,sel=$('#pCard').value,taps=$('#pTaps').checked,date=$('#pDate').value||today();
+  const amt=num($('#pAmt').value),cur=$('#pCur').value,sel=$('#pCard').value,route=$('#pRoute').value,date=$('#pDate').value||today();
   if(!amt){toast('Enter an amount');return}
   const r=rate(cur);if(!r){toast('No rate for '+cur+'. Add one in Settings');return}
   let X=amt*r;const out=[];
   const ctc=curTrip()?.cards||[];const list=sel==='auto'?S.cards.filter(isVpt).filter(c=>!ctc.length||ctc.includes(c.id)).filter(c=>!stat(c).maxed).sort((a,b)=>{const sa=stat(a),sb=stat(b);return (sa.tapsLeft===0?0:1)-(sb.tapsLeft===0?0:1)||sa.needMs-sb.needMs}):[card(sel)].filter(Boolean);
-  for(const c of list){if(X<1)break;const p=planCard(c,X,cur,taps,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
-  S.plan={amt,cur,card:sel,taps,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
+  for(const c of list){if(X<1)break;const p=planCard(c,X,cur,route==='card'?(c.route||'auto'):route,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
+  S.plan={amt,cur,card:sel,route,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
   setTimeout(()=>document.querySelector('.plan')?.scrollIntoView({behavior:'smooth'}),50);
 }
 function addDays(d,n){const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
@@ -435,8 +438,11 @@ function cardDetail(id){
     <div class="kv" style="margin-top:12px"><div><small>Eligible spend</small><b>${R(s.spend)}</b></div><div><small>Milestone</small><b>${s.n>=v.msN?'Unlocked':s.tapsSkip?'Not needed':s.tapsLeft+' to go'}</b></div></div>`;
     if(s.maxed)h+=`<div class="path best"><b>Maxed out</b><p>This card has earned the full ${R(v.cap)}. Move travel spend to another card.</p></div>`;
     else if(s.n>=v.msN||s.tapsSkip)h+=`<div class="path best"><b>Spend ${R(s.needMs)} more</b><p>${s.tapsSkip?'Your spend covers the cap without the milestone.':'Milestone unlocked.'} That reaches the cap.</p></div>`;
-    else{const best=s.needMs<s.needNo;
-      h+=`<div class="path ${best?'best':''}"><b>${s.tapsLeft} taps + ${R(s.needMs)} more</b><p>Unlocks the ${v.ms}% milestone on the first ${L(v.msBase)}.</p></div><div class="path ${best?'':'best'}"><b>Or ${R(s.needNo)} more, any number of taps</b><p>The ${v.msN}-tap target isn't needed on this route.</p></div>`}
+    else{const rt=c.route||'auto';
+      h+=`<p class="hint" style="margin:14px 0 0">Pick the route for this card. Split follows it.</p>
+      <button class="path ${rt==='taps'?'best':''}" data-route="taps" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='taps'?'✓ ':''}${s.tapsLeft} taps + ${R(s.needMs)} more</b><p>Total about ${L(need(0,0,v.msN))} with ${v.msN} taps. Unlocks the ${v.ms}% milestone on the first ${L(v.msBase)}.</p></button>
+      <button class="path ${rt==='notaps'?'best':''}" data-route="notaps" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='notaps'?'✓ ':''}${R(s.needNo)} more, no tap target</b><p>Total about ${L(need(0,0,0))} in as few transactions as your daily limit allows.</p></button>
+      <button class="path ${rt==='auto'?'best':''}" data-route="auto" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='auto'?'✓ ':''}Let the app decide</b><p>Split picks whichever earns more for the amount you enter.</p></button>`}
     h+='<button class="btn ghost w" id="tripTg" style="margin-top:12px;min-height:42px">Turn Power Travel off for this card</button></div>';
   }
   const tx=S.txns.filter(t=>t.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
@@ -445,6 +451,7 @@ function cardDetail(id){
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
     s.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>cardDetail(b.dataset.go));
+    s.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>{const y=s.scrollTop;c.route=b.dataset.route;save();render();cardDetail(c.id);$('#sheet').scrollTop=y;toast(c.route==='taps'?'Route: 20 taps':c.route==='notaps'?'Route: no tap target':'Route: app decides')});
     const rp=s.querySelector('#repl');if(rp)rp.onclick=()=>replaceForm(c.id);
     const bk=s.querySelector('#blk');if(bk)bk.onclick=()=>{if(bk.dataset.sure){c.status='blocked';c.blockedOn=today();save();render();cardDetail(c.id);toast('Blocked. History kept')}else{bk.dataset.sure=1;bk.textContent='Tap again to block'}};
     const ub=s.querySelector('#unblk');if(ub)ub.onclick=()=>{delete c.status;delete c.blockedOn;save();render();cardDetail(c.id);toast('Card active again')};
