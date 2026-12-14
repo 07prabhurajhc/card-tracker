@@ -31,6 +31,7 @@ h1,h2,h3{font-family:var(--hd);margin:0;line-height:1.1}
 .ib svg{width:22px;height:22px}
 main{padding:16px 16px calc(env(safe-area-inset-bottom) + 100px);max-width:720px;margin:0 auto}
 .hero{background:var(--g);color:#fff;margin:-16px -16px 16px;padding:4px 18px 22px}
+input[type=checkbox]{accent-color:var(--acc)}
 .seg+.hero{margin:0 0 16px;border-radius:18px;padding:16px 18px}
 .hero .big{font:700 34px/1.05 var(--hd)}
 .hero .row{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
@@ -284,7 +285,7 @@ function nextStep(s){const v=V();
 }
 function dots(c,s,ro){const v=V();let h='<div class="dots">';for(let i=0;i<v.msN;i++){const on=i<s.n||s.tapsSkip;h+=ro?`<span class="dot ${on?'on':''}">${on?svgTick:i+1}</span>`:`<button class="dot ${on?'on':''}" data-quick="${esc(c.id)}" aria-label="Transaction ${i+1}">${on?svgTick:i+1}</button>`}return h+'</div>'}
 function vTxns(){
-  let h=`<div class="filters"><button data-f="all" class="${txFilter==='all'?'on':''}">All</button>${[...S.cards.filter(c=>S.txns.some(t=>t.cardId===c.id)).map(c=>[c.id,c.nick]),...Object.entries(PAYS).filter(([k])=>S.txns.some(t=>t.cardId===k))].map(([k,n])=>`<button data-f="${esc(k)}" class="${txFilter===k?'on':''}">${esc(n)}</button>`).join('')}</div>`;
+  let h=`<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn" id="pasteBtn" style="flex:1">Paste transactions</button><button class="btn ghost" id="addTxBtn" style="flex:1">Add one</button></div><div class="filters"><button data-f="all" class="${txFilter==='all'?'on':''}">All</button>${[...S.cards.filter(c=>S.txns.some(t=>t.cardId===c.id)).map(c=>[c.id,c.nick]),...Object.entries(PAYS).filter(([k])=>S.txns.some(t=>t.cardId===k))].map(([k,n])=>`<button data-f="${esc(k)}" class="${txFilter===k?'on':''}">${esc(n)}</button>`).join('')}</div>`;
   const list=S.txns.filter(t=>txFilter==='all'||t.cardId===txFilter).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
   if(!list.length)return h+`<div class="empty"><h3>No transactions yet</h3><p>Tap + to log a spend. Foreign amounts convert to INR at the live rate.</p></div>`;
   const tot=list.reduce((a,t)=>a+t.inr,0);
@@ -367,9 +368,11 @@ function render(){
   if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()}}
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-seg],[data-trip],#newTrip,#newTrip2,[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
+  const t=e.target.closest('#pasteBtn,#addTxBtn,[data-seg],[data-trip],#newTrip,#newTrip2,[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
   if(t.closest('nav')){const v=t.dataset.v;if(v==='add')return txForm();view=v;render();scrollTo(0,0);return}
   if(t.id==='addCard')return cardForm();
+  if(t.id==='pasteBtn')return pasteForm();
+  if(t.id==='addTxBtn')return txForm();
   if(t.id==='newTrip'||t.id==='newTrip2')return tripForm();
   if(t.dataset.seg){travelSeg=t.dataset.seg;render();return}
   if(t.dataset.trip)return tripDetail(t.dataset.trip);
@@ -531,7 +534,7 @@ function tripDetail(id){
   <p class="hint" style="margin-top:-8px">${esc(tr.dest||'')}${tr.start?' · '+fdate(tr.start):''}${tr.end?' – '+fdate(tr.end):''}${tr.status==='archived'?' · <b>Archived</b>':tr.id===S.curTrip?' · <b style="color:var(--acc)">Current trip</b>':''}</p>
   <div class="hero" style="margin:0 0 12px;border-radius:18px;padding:16px"><div class="k">Total trip cost</div><div class="big">${R(s.total)}</div><div class="row"><div><div class="k">Spends</div><div class="v">${R(s.base)}</div></div><div><div class="k">Forex charges</div><div class="v">${R(s.fees)}</div></div>${days?`<div><div class="k">Per day (${days})</div><div class="v">${R(s.total/days)}</div></div>`:''}</div>
   ${tr.budget?`<div class="vline" style="color:var(--lime)"><span>Budget ${R(tr.budget)}</span><div class="bar" style="background:rgba(255,255,255,.2)"><i style="width:${Math.min(100,s.total/tr.budget*100)}%;background:${s.total>tr.budget?'var(--coral)':'var(--lime)'}"></i></div><span>${s.total>tr.budget?'over':R(tr.budget-s.total)+' left'}</span></div>`:''}</div>
-  <div class="two"><button class="btn" id="tAdd">Add expense</button><button class="btn ghost" id="tEdit">Edit trip</button></div>`;
+  <div class="two"><button class="btn" id="tAdd">Add expense</button><button class="btn ghost" id="tPaste">Paste many</button></div><button class="btn ghost w" id="tEdit" style="margin-top:10px;min-height:42px">Edit trip and cards</button>`;
   if(!s.tx.length)h+=`<div class="empty"><p>No expenses yet. Spends you add while this is the current trip are tagged automatically.</p></div>`;
   else{
     h+=`<div class="sec"><h2>By category</h2></div><div class="box">${bars(s.cat,s.total)}</div>
@@ -547,7 +550,7 @@ function tripDetail(id){
   }
   h+=`<div class="two" style="margin-top:16px"><button class="btn ghost" id="tCopy">Copy summary</button><button class="btn ghost" id="tArc">${tr.status==='archived'?'Restore trip':'Archive trip'}</button></div>`;
   openSheet(h,sh=>{const q=x=>sh.querySelector(x);
-    q('#tAdd').onclick=()=>txForm(null,null,tr.id);q('#tEdit').onclick=()=>tripForm(tr.id);
+    q('#tAdd').onclick=()=>txForm(null,null,tr.id);q('#tPaste').onclick=()=>pasteForm(tr.id);q('#tEdit').onclick=()=>tripForm(tr.id);
     sh.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     sh.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>cardDetail(b.dataset.card));
     q('#tCopy').onclick=()=>navigator.clipboard?.writeText(tripText(tr)).then(()=>toast('Summary copied'),()=>toast('Copy not allowed here'));
@@ -603,6 +606,70 @@ function txForm(id,cardId,tripId){
       const c=card(t.cardId);if(!id&&isVpt(c)&&t.intl){const st=stat(c);toast(st.maxed?c.nick+' is now maxed':`${c.nick}: ${st.n}/${V().msN} taps · ${R(st.earned)} earned`)}else toast(id?'Saved':'Added');
     };
     const d=q('#del');if(d)d.onclick=()=>{S.txns=S.txns.filter(x=>x.id!==id);save();closeSheet();render();toast('Deleted')};
+  });
+}
+
+/* ---------- bulk paste ---------- */
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const pad=n=>String(n).padStart(2,'0');
+const yr=y=>{y=+y;return y<100?2000+y:y};
+function pDate(s){let m;
+  if(m=s.match(/\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/))return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  if(m=s.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/))return `${yr(m[3])}-${pad(m[2])}-${pad(m[1])}`;
+  if(m=s.match(/\b(\d{1,2})[\s\-]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-,']*(\d{2,4})?\b/i))return `${m[3]?yr(m[3]):new Date().getFullYear()}-${pad(MON[m[2].toLowerCase()])}-${pad(m[1])}`;
+  if(m=s.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2}),?\s*(\d{4})?\b/i))return `${m[3]||new Date().getFullYear()}-${pad(MON[m[1].toLowerCase()])}-${pad(m[2])}`;
+  return null}
+function pLine(s,def){
+  const CR=CURS.join('|');let cur=null,amt=null,m;
+  const re=new RegExp(`(?:\\b(${CR}|Rs\\.?|INR)|(₹))\\s*([\\d,]+(?:\\.\\d+)?)|([\\d,]+(?:\\.\\d+)?)\\s*(${CR})\\b`,'i');
+  if(m=s.match(re)){cur=(m[1]||m[2]||m[5]).toUpperCase();amt=num(m[3]||m[4]);if(/^RS|₹/.test(cur))cur='INR'}
+  else{const ns=s.match(/(?:^|[\s,;\t])(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+\.\d{1,2})(?=$|[\s,;\t])/g);if(ns){amt=num(ns[ns.length-1]);cur=def.cur}}
+  if(!amt)return null;
+  let l4=(s.match(/(?:x{1,}|\*{1,}|ending(?:\s+(?:in|with))?|card\s*(?:no\.?|number)?\s*(?:x+)?)\s*(\d{4})\b/i)||[])[1];
+  const c=l4?S.cards.filter(c=>c.last4===l4):[];
+  let mer=(s.match(/\b(?:at|to|towards)\s+([A-Za-z0-9&'.\-\/ *]{2,48}?)(?=\s+on\b|\s+using\b|\s+via\b|\s+with\b|\s*\(|\s+for\b|\s+dated\b|\.\s|,|;|\s+avl|\s+avbl|\s+ref|\s+txn|$)/i)||[])[1];
+  if(!mer){const parts=s.split(/\t|,|;|\s{2,}/).map(x=>x.trim()).filter(x=>/[a-z]{2}/i.test(x)&&!pDate(x)&&!new RegExp(`^(${CR}|Rs\\.?)?\\s*[\\d,.]+\\s*(${CR})?$`,'i').test(x));
+    mer=parts.sort((a,b)=>b.length-a.length)[0]||''}
+  mer=mer.replace(new RegExp(`(${CR}|Rs\\.?|₹)?\\s*[\\d,]+\\.\\d+`,'gi'),'').replace(/\s+/g,' ').trim().slice(0,48);
+  const skip=/credited|refund|reversal|reversed|\bcr\b|payment (?:received|of)|thank you for (?:your )?payment|otp/i.test(s);
+  const tap=/contactless|tap|nfc|google ?pay|samsung ?pay/i.test(s)?true:def.tap;
+  return{date:pDate(s)||def.date,amt,cur,cardId:c.length===1?c[0].id:def.card,l4,cardFound:c.length===1,mer,skip,tap};
+}
+function pasteForm(tripId){
+  if(!S.cards.length){toast('Add a card first');return cardForm()}
+  const ct=tripId?trip(tripId):curTrip();
+  const h=`<div class="sh"><h2>Paste transactions</h2><button class="x" aria-label="Close">×</button></div>
+  <p class="hint">Paste bank SMS, app notifications or statement rows, one per line (or separated by blank lines). The app reads the amount, currency, card last 4 digits, date and merchant.</p>
+  <textarea id="bTxt" rows="7" placeholder="Spent AED 120.50 on card XX2738 at CARREFOUR on 14-12-26&#10;14/12/2026, Dubai Mall, 450.00 AED&#10;INR 2,499 spent on ICICI card 5010 at AMAZON on 13-Dec-26"></textarea>
+  <div class="two" style="margin-top:10px"><label class="f"><span>Card when none found</span><select id="bCard">${S.cards.map(c=>`<option value="${esc(c.id)}" ${c.id===S.lastCard?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}<option value="pay:cash">Cash</option><option value="pay:forex">Forex card</option></select></label><label class="f"><span>Currency when none given</span><select id="bCur">${CURS.map(c=>`<option ${c===(S.lastCur||'AED')?'selected':''}>${c}</option>`).join('')}</select></label></div>
+  <div class="two"><label class="f"><span>Category</span><select id="bCat">${CATS.map(c=>`<option ${c==='Shopping'?'selected':''}>${c}</option>`).join('')}</select></label><label class="f"><span>Trip</span><select id="bTrip"><option value="">No trip</option>${(S.trips||[]).filter(x=>x.status!=='archived').map(x=>`<option value="${esc(x.id)}" ${ct&&x.id===ct.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+  <div class="sw"><span>Paid by tap<small>Used when the text doesn't say</small></span><input type="checkbox" class="tg" id="bTap" checked></div>
+  <button class="btn ghost w" id="bRead">Read transactions</button>
+  <div id="bOut"></div>`;
+  openSheet(h,s=>{const q=x=>s.querySelector(x);let rows=[];
+    const read=()=>{const txt=q('#bTxt').value.trim();if(!txt){toast('Paste something first');return}
+      const blocks=/\n\s*\n/.test(txt)?txt.split(/\n\s*\n/).map(b=>b.replace(/\n/g,' ')):txt.split(/\n/);
+      const def={card:q('#bCard').value,cur:q('#bCur').value,date:today(),tap:q('#bTap').checked};
+      rows=blocks.map(b=>b.trim()).filter(Boolean).map(b=>({src:b,p:pLine(b,def)}));
+      for(const r of rows){if(!r.p)continue;const p=r.p;p.dup=S.txns.some(t=>t.cardId===p.cardId&&t.date===p.date&&Math.abs(t.amt-p.amt)<0.01&&t.cur===p.cur);p.on=!p.skip&&!p.dup}
+      draw()};
+    const draw=()=>{const ok=rows.filter(r=>r.p);const sel=ok.filter(r=>r.p.on);
+      let h=`<div class="sec"><h2>${ok.length} found</h2><span>${rows.length-ok.length?rows.length-ok.length+' lines not understood':''}</span></div><div class="box" style="padding:2px 12px">`;
+      rows.forEach((r,i)=>{const p=r.p;
+        if(!p){h+=`<div class="piece"><span class="amt" style="color:var(--mute);font-size:13px">Skipped: ${esc(r.src.slice(0,70))}</span></div>`;return}
+        const rt=rate(p.cur),cn=PAYS[p.cardId]||card(p.cardId)?.nick;
+        h+=`<label class="piece" style="cursor:pointer"><input type="checkbox" data-b="${i}" ${p.on?'checked':''} style="width:22px;min-height:22px;flex:none"><span class="amt"><b>${esc(F(p.amt,p.cur))}</b>${p.cur!=='INR'&&rt?'<small>'+R(p.amt*rt)+'</small>':''}<br><small style="margin:0">${esc(p.mer||'—')} · ${fdate(p.date).slice(5)} · ${esc(cn)}${p.l4&&!p.cardFound?' (no card ending '+esc(p.l4)+')':''}${p.dup?' · <b style="color:var(--coral)">already added</b>':''}${p.skip?' · <b style="color:var(--coral)">looks like a credit</b>':''}</small></span></label>`});
+      h+=`</div><button class="btn w" id="bAdd" style="margin-top:12px" ${sel.length?'':'disabled'}>Add ${sel.length} expense${sel.length===1?'':'s'}</button>`;
+      q('#bOut').innerHTML=h;
+      s.querySelectorAll('[data-b]').forEach(c=>c.onchange=()=>{rows[+c.dataset.b].p.on=c.checked;draw()});
+      const add=q('#bAdd');if(add)add.onclick=()=>{let n=0,miss=new Set();
+        for(const r of rows){const p=r.p;if(!p||!p.on)continue;const rt=rate(p.cur);if(!rt){miss.add(p.cur);continue}
+          const c=card(p.cardId),fee=p.cur!=='INR'&&c&&c.markup?p.amt*rt*c.markup/100*1.18:0;
+          S.txns.push({id:uid(),ts:Date.now()+n,cardId:p.cardId,amt:p.amt,cur:p.cur,rate:rt,inr:p.amt*rt,fee,merchant:p.mer,cat:q('#bCat').value,tripId:q('#bTrip').value,date:p.date,intl:p.cur!=='INR'&&!!c,tap:p.tap,elig:!!c});n++}
+        S.lastCur=q('#bCur').value;save();closeSheet();render();toast(`Added ${n} expense${n===1?'':'s'}`+(miss.size?'. No rate for '+[...miss].join(', '):''));
+        const tid=q('#bTrip').value;if(tripId&&tid)setTimeout(()=>tripDetail(tid),320)};
+      setTimeout(()=>q('#bOut').scrollIntoView({behavior:'smooth'}),50)};
+    q('#bRead').onclick=read;setTimeout(()=>q('#bTxt').focus(),300);
   });
 }
 
