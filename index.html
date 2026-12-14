@@ -174,7 +174,7 @@ const num=v=>{const n=parseFloat(String(v).replace(/[, ]/g,''));return isFinite(
 const fdate=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})};
 
 let S=load();
-let view='cards',txFilter='all';
+let view='cards',txFilter='all',cardFilter='all';
 function blank(){return{cards:[],txns:[],plan:null,fx:{rates:{},ts:0,src:''},manual:{},lastCur:'AED',set:{sensitive:false,minTxn:100,vpt:{...DEF_VPT}}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.cards){const b=blank();return{...b,...d,set:{...b.set,...d.set,vpt:{...DEF_VPT,...(d.set||{}).vpt}},fx:{...b.fx,...d.fx}}}}catch(e){}return blank()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
@@ -194,7 +194,7 @@ async function refreshFx(force){
 function fxLine(fail){
   const r=rate('AED'),u=rate('USD');
   const age=S.fx.ts?Math.round((Date.now()-S.fx.ts)/60000):null;
-  $('#fxline').textContent=(r?'AED '+r.toFixed(2):'')+(u?' · USD '+u.toFixed(2):'')+(age==null?(Object.keys(S.manual).length?' · manual':' · no live rates yet'):age<2?' · live':' · '+(age<120?age+'m':Math.round(age/60)+'h')+' ago')+(fail?' · offline':'');
+  $('#fxline').textContent=(r?'AED '+r.toFixed(2):'')+(u?' · USD '+u.toFixed(2):'')+(age==null?(Object.keys(S.manual).length?' · manual':' · no live rates yet'):age<2?' · live':' · '+(age<120?age+'m':Math.round(age/60)+'h')+' ago')+(fail?' · offline':'');$('#fxline').textContent=$('#fxline').textContent.replace(/^ · /,'');
 }
 function rate(c){if(c==='INR')return 1;return num(S.manual[c])||S.fx.rates[c]||null}
 
@@ -224,7 +224,7 @@ const svgTick='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 function ccHTML(c,big){
   const p=c.kind==='addon'?card(c.primaryId):null;
   return `<button class="cc" data-card="${esc(c.id)}" style="background:${esc(c.color||COLORS[0])}">
-   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${c.kind==='addon'?'Add-on':'Primary'}</span></div>
+   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${c.ctype==='Debit'?'Debit':c.kind==='addon'?'Add-on':'Primary'}${c.network==='Visa'&&c.vpt===false?' · past trip':''}</span></div>
    <div><div class="nk">${esc(c.nick||'Card')}</div><div class="num" id="${big?'bignum':''}">${esc(masked(c))}</div></div>
    <div class="b"><span>${esc(c.holder||'')}${p?' · on '+esc(p.nick):''}<br>${c.expiry?'Exp '+esc(c.expiry):''}</span><span class="net">${esc(c.network||'')}</span></div></button>`;
 }
@@ -241,14 +241,21 @@ function vCards(){
   let h=`<div class="hero"><div class="k">Spent this month</div><div class="big">${R(total)}</div><div class="row"><div><div class="k">International</div><div class="v">${R(intl)}</div></div><div><div class="k">VPT earned</div><div class="v">${R(vp)}</div></div><div><div class="k">Cards</div><div class="v">${S.cards.length}</div></div></div></div>`;
   if(!S.cards.length)return h+`<div class="empty"><h3>Add your first card</h3><p>Primary cards first, then add-ons tagged to them, so they group together.</p><button class="btn" id="addCard">Add a card</button></div>`;
   h+=`<div class="sec"><h2>Your cards</h2><button class="btn ghost" id="addCard" style="min-height:40px">+ Card</button></div><div class="cardsGrid">`;
+  const FL={all:'All',credit:'Credit',debit:'Debit',trip:'Current trip',past:'Past trip'};
+  const okK=(c,f)=>f==='all'||(f==='credit'&&c.ctype!=='Debit')||(f==='debit'&&c.ctype==='Debit')||(f==='trip'&&isVpt(c))||(f==='past'&&c.network==='Visa'&&c.vpt===false);
+  const ok=c=>okK(c,cardFilter);
+  h=h.replace('<div class="cardsGrid">','<div class="filters" style="margin-top:-2px">'+Object.entries(FL).map(([k,l])=>`<button data-cf="${k}" class="${cardFilter===k?'on':''}">${l} <span class="pill" style="margin:0">${S.cards.filter(c=>okK(c,k)).length}</span></button>`).join('')+'</div><div class="cardsGrid">');
   const orphans=S.cards.filter(c=>c.kind==='addon'&&!card(c.primaryId));
+  let shown=0;
   for(const p of [...primaries(),...orphans]){
-    const ads=p.kind==='addon'?[]:addonsOf(p.id);
+    const ads=(p.kind==='addon'?[]:addonsOf(p.id)).filter(ok);
+    if(!ok(p)&&!ads.length)continue;shown++;
     const grpSpend=[p,...ads].reduce((a,c)=>a+spendOf(c.id,ms),0);
     h+=`<div class="grp">${ccHTML(p)}<div class="box" style="margin-top:8px;padding:10px 12px"><div style="display:flex;justify-content:space-between;font-size:13px;color:var(--mute)"><span>${ads.length?'Group spend this month':'This month'}</span><b style="color:var(--ink)">${R(grpSpend)}${p.limit?' <span style="color:var(--mute);font-weight:400">of '+L(p.limit)+'</span>':''}</b></div>${vptMini(p)}</div>`;
     if(ads.length)h+=`<div class="addons">${ads.map(a=>`<button class="mini" data-card="${esc(a.id)}"><span class="chip" style="background:${esc(a.color||COLORS[0])}"></span><span><b>${esc(a.nick)}</b><small>${esc(a.holder||'')} · ${esc(masked(a))} · ${esc(a.network)}</small>${vptMini(a)}</span><span class="r">${R(spendOf(a.id,ms))}</span></button>`).join('')}</div>`;
     h+='</div>';
   }
+  if(!shown)h+='<div class="empty"><p>No cards match this filter.</p></div>';
   return h+'</div>';
 }
 function vVpt(){
@@ -257,6 +264,8 @@ function vVpt(){
   let h=`<div class="hero"><div class="k">Visa Power Travel earned</div><div class="big">${R(earned)}</div><div class="row"><div><div class="k">Potential</div><div class="v">${R(pot)}</div></div><div><div class="k">Campaign</div><div class="v">${v.start?fdate(v.start).slice(5):'—'} – ${v.end?fdate(v.end).slice(5):'—'}</div></div></div></div>`;
   if(!cs.length)return h+`<div class="empty"><h3>No Visa cards yet</h3><p>Add a Visa card with Power Travel turned on to track the ${v.msN}-tap milestone and the ${L(v.cap)} cap.</p></div>`;
   h+=`<div class="box" style="font-size:14px;color:var(--mute)">Two ways to max a card at ${R(v.cap)}: spend about <b style="color:var(--ink)">${L(need(0,0,v.msN))}</b> with <b style="color:var(--ink)">${v.msN} taps</b>, or about <b style="color:var(--ink)">${L(need(0,0,0))}</b> with any number of taps. Rules are editable in Settings.</div>`;
+  const past=S.cards.filter(c=>c.network==='Visa'&&c.vpt===false).length;
+  if(past)h+=`<p class="hint" style="margin:10px 2px 0">${past} Visa card${past>1?'s are':' is'} marked as past trip and left out of totals and splits.</p>`;
   const by={};for(const c of cs){const e=(c.email||'').trim().toLowerCase()||'No email tagged';(by[e]=by[e]||[]).push(c)}
   for(const [e,list] of Object.entries(by)){
     h+=`<div class="sec"><h2 style="font-size:16px;overflow-wrap:anywhere">${esc(e)}</h2><span>${list.length} card${list.length>1?'s':''}</span></div><div class="list">`;
@@ -357,7 +366,7 @@ function render(){
   if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()}}
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
+  const t=e.target.closest('[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
   if(t.closest('nav')){const v=t.dataset.v;if(v==='add')return txForm();view=v;render();scrollTo(0,0);return}
   if(t.id==='addCard')return cardForm();
   if(t.id==='gear')return settings();
@@ -365,6 +374,7 @@ document.addEventListener('click',e=>{
   if(t.dataset.card&&!t.closest('#sheet'))return cardDetail(t.dataset.card);
   if(t.dataset.tx)return txForm(t.dataset.tx);
   if(t.dataset.f){txFilter=t.dataset.f;render();return}
+  if(t.dataset.cf){cardFilter=t.dataset.cf;render();return}
   if(t.dataset.pc){const [oi,pi]=t.dataset.pc.split(':').map(Number),o=S.plan.out[oi],p=o.pieces[pi];
     if(p.done){S.txns=S.txns.filter(x=>x.id!==p.txId);p.done=false;delete p.txId;toast('Removed from activity')}
     else{const id=uid();S.txns.push({id,cardId:o.cardId,amt:p.f,cur:S.plan.cur,rate:S.plan.rate,inr:p.inr,date:addDays(S.plan.date,p.day),merchant:'Planned split '+(pi+1),tap:true,intl:S.plan.cur!=='INR',elig:true,ts:Date.now()});p.done=true;p.txId=id;toast('Logged')}
@@ -385,6 +395,7 @@ function cardDetail(id){
   h+=`<div class="kv" style="margin-top:12px"><div><small>This month</small><b>${R(spendOf(c.id,ms))}</b></div><div><small>${p?'Shares limit of':'Credit limit'}</small><b>${p?esc(p.nick):c.limit?R(c.limit):'—'}</b></div><div><small>Daily limit</small><b>${c.daily?R(c.daily):'—'}</b></div><div><small>Forex markup</small><b>${c.markup?esc(c.markup)+'%':'—'}</b></div></div>`;
   if(c.email)h+=`<p class="hint" style="margin:10px 0 0">VPT email: <b style="color:var(--ink)">${esc(c.email)}</b></p>`;
   if(ads.length)h+=`<p class="hint" style="margin:6px 0 0">Add-ons: ${ads.map(a=>esc(a.nick)).join(', ')}</p>`;
+  if(c.network==='Visa'&&c.vpt===false)h+=`<div class="path" style="margin-top:14px"><b>Past trip card</b><p>Left out of Power Travel totals and smart split.</p><button class="btn ghost w" id="tripTg" style="margin-top:10px;min-height:42px">Use for current trip</button></div>`;
   if(isVpt(c)){const s=stat(c);
     h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${s.n} of ${v.msN} transactions</span><span style="color:var(--mute)">Tap an empty box to log one</span></div>${dots(c,s)}
     <div class="bar"><i class="${s.maxed?'done':''}" style="width:${Math.min(100,s.earned/v.cap*100)}%"></i></div>
@@ -393,13 +404,14 @@ function cardDetail(id){
     else if(s.n>=v.msN||s.tapsSkip)h+=`<div class="path best"><b>Spend ${R(s.needMs)} more</b><p>${s.tapsSkip?'Your spend covers the cap without the milestone.':'Milestone unlocked.'} That reaches the cap.</p></div>`;
     else{const best=s.needMs<s.needNo;
       h+=`<div class="path ${best?'best':''}"><b>${s.tapsLeft} taps + ${R(s.needMs)} more</b><p>Unlocks the ${v.ms}% milestone on the first ${L(v.msBase)}.</p></div><div class="path ${best?'':'best'}"><b>Or ${R(s.needNo)} more, any number of taps</b><p>The ${v.msN}-tap target isn't needed on this route.</p></div>`}
-    h+='</div>';
+    h+='<button class="btn ghost w" id="tripTg" style="margin-top:12px;min-height:42px">Mark as past trip (exclude)</button></div>';
   }
   const tx=S.txns.filter(t=>t.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
   if(tx.length)h+=`<div class="sec"><h2>Recent</h2></div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${fdate(t.date)}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>`;
   h+=`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div>`;
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
+    const tt=s.querySelector('#tripTg');if(tt)tt.onclick=()=>{c.vpt=!(c.vpt!==false);save();render();cardDetail(c.id);toast(c.vpt?'Added to current trip':'Marked as past trip')};
     s.querySelector('#addTx').onclick=()=>txForm(null,c.id);
     s.querySelectorAll('[data-quick]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(null,c.id)});
     s.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
@@ -417,13 +429,13 @@ function cardForm(id){
   <label class="f" id="primWrap" style="display:${c.kind==='addon'?'block':'none'}"><span>Primary card</span><select id="fPrim">${prims.length?prims.map(p=>`<option value="${esc(p.id)}" ${p.id===c.primaryId?'selected':''}>${esc(p.nick)} · ${esc(p.bank)} ${esc(masked(p))}</option>`).join(''):'<option value="">Add a primary card first</option>'}</select></label>
   <div class="two"><label class="f"><span>Nickname</span><input id="fNick" value="${esc(c.nick||'')}" placeholder="Atlas travel"></label><label class="f"><span>Bank</span><input id="fBank" value="${esc(c.bank||'')}" placeholder="Axis Bank"></label></div>
   <label class="f"><span>Name on card</span><input id="fHolder" value="${esc(c.holder||'')}" autocomplete="off"></label>
-  <label class="f"><span>Network</span><select id="fNet">${NETS.map(n=>`<option ${n===c.network?'selected':''}>${n}</option>`).join('')}</select></label>
+  <div class="two"><label class="f"><span>Network</span><select id="fNet">${NETS.map(n=>`<option ${n===c.network?'selected':''}>${n}</option>`).join('')}</select></label><label class="f"><span>Type</span><select id="fType">${['Credit','Debit'].map(n=>`<option ${n===(c.ctype||'Credit')?'selected':''}>${n}</option>`).join('')}</select></label></div>
   ${sens?`<label class="f"><span>Card number</span><input id="fNum" inputmode="numeric" autocomplete="off" value="${esc(c.number||'')}" placeholder="16 digits"></label>
   <div class="two"><label class="f"><span>Expiry (MM/YY)</span><input id="fExp" value="${esc(c.expiry||'')}" placeholder="08/29" inputmode="numeric"></label><label class="f"><span>CVV</span><input id="fCvv" type="password" inputmode="numeric" autocomplete="off" maxlength="4" value="${esc(c.cvv||'')}"></label></div>`
   :`<div class="two"><label class="f"><span>Last 4 digits</span><input id="fL4" inputmode="numeric" maxlength="4" value="${esc(c.last4||'')}"></label><label class="f"><span>Expiry (MM/YY)</span><input id="fExp" value="${esc(c.expiry||'')}" placeholder="08/29" inputmode="numeric"></label></div><p class="hint">Full number and CVV are off. Turn them on in Settings if you want them stored on this phone.</p>`}
   <div class="two"><label class="f"><span id="limLbl">${c.kind==='addon'?'Own sub-limit (optional)':'Credit limit (₹)'}</span><input id="fLim" inputmode="numeric" value="${esc(c.limit||'')}"></label><label class="f"><span>Daily spend limit (₹)</span><input id="fDaily" inputmode="numeric" value="${esc(c.daily||'')}"></label></div>
   <label class="f"><span>Forex markup % (optional)</span><input id="fMk" inputmode="decimal" value="${esc(c.markup||'')}" placeholder="e.g. 3.5"></label>
-  <div id="vptBox"><div class="sw"><span>Visa Power Travel<small>Track taps, milestone and cap on this card</small></span><input type="checkbox" class="tg" id="fVpt" ${c.vpt!==false?'checked':''}></div>
+  <div id="vptBox"><div class="sw"><span>Use for current trip<small>Power Travel tracking and smart split. Turn off for cards from a past trip.</small></span><input type="checkbox" class="tg" id="fVpt" ${c.vpt!==false?'checked':''}></div>
   <label class="f"><span>Email registered for VPT</span><input id="fMail" type="email" autocomplete="off" value="${esc(c.email||'')}" placeholder="you@example.com"></label></div>
   <span style="font-size:13px;color:var(--mute)">Colour</span><div class="swatches" style="margin-top:6px">${COLORS.map(k=>`<button style="background:${k}" data-c="${k}" class="${k===c.color?'on':''}" aria-label="Colour"></button>`).join('')}</div>
   <button class="btn w" id="save">${id?'Save changes':'Add card'}</button>
@@ -437,7 +449,7 @@ function cardForm(id){
     q('#save').onclick=()=>{
       c.nick=q('#fNick').value.trim();c.bank=q('#fBank').value.trim();c.holder=q('#fHolder').value.trim();c.network=q('#fNet').value;
       c.expiry=q('#fExp').value.trim();c.limit=num(q('#fLim').value)||'';c.daily=num(q('#fDaily').value)||'';c.markup=num(q('#fMk').value)||'';
-      c.vpt=q('#fVpt').checked;c.email=q('#fMail').value.trim();
+      c.vpt=q('#fVpt').checked;c.ctype=q('#fType').value;c.email=q('#fMail').value.trim();
       if(sens){const n=q('#fNum').value.replace(/\D/g,'');if(n&&(n.length<12||!luhn(n))){toast('That card number looks wrong');return}c.number=n;c.last4=n.slice(-4)||c.last4;c.cvv=q('#fCvv').value.replace(/\D/g,'')}
       else c.last4=q('#fL4').value.replace(/\D/g,'').slice(0,4);
       if(c.kind==='addon'){c.primaryId=q('#fPrim').value;if(!c.primaryId){toast('Pick the primary card');return}}else delete c.primaryId;
@@ -505,7 +517,8 @@ function settings(){
   <div class="sw"><span>Store full card number and CVV<small>Kept only in this phone's browser storage, unencrypted</small></span><input type="checkbox" class="tg" id="sSens" ${S.set.sensitive?'checked':''}></div>
   <div class="sec"><h2>Backup</h2><span>Data lives only on this device</span></div>
   <div class="two"><button class="btn ghost" id="sExp">Export file</button><button class="btn ghost" id="sCopy">Copy backup</button></div>
-  <label class="f" style="margin-top:10px"><span>Restore from a backup file</span><input type="file" id="sImp" accept="application/json,.json"></label>
+  <label class="f" style="margin-top:10px"><span>Import cards or a backup file (adds to what's here)</span><input type="file" id="sImp" accept="application/json,.json,text/plain"></label>
+  <details><summary>Or paste import text</summary><textarea id="sPaste" rows="4" placeholder="Paste the import or backup text here"></textarea><button class="btn ghost w" id="sPasteGo" style="margin-top:8px">Import pasted text</button></details>
   <button class="btn warn w" id="sWipe" style="margin-top:6px">Erase all data</button>
   <p class="hint" style="margin-top:14px">Rates: ExchangeRate-API (open.er-api.com), fallback Currency API on jsDelivr. Default VPT rules from the Oct 2026–Jan 2027 campaign; check visa.co.in for the current terms.</p>`;
   openSheet(h,s=>{
@@ -517,7 +530,12 @@ function settings(){
     const dump=()=>JSON.stringify({...S,plan:null},null,1);
     q('#sExp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='card-tracker-'+today()+'.json';a.click();toast('Backup saved')};
     q('#sCopy').onclick=()=>navigator.clipboard?.writeText(dump()).then(()=>toast('Backup copied'),()=>toast('Copy not allowed here'));
-    q('#sImp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.cards))throw 0;localStorage.setItem(KEY,JSON.stringify(d));S=load();save();closeSheet();render();toast('Restored '+S.cards.length+' cards')}catch(err){toast('That file is not a backup')}};
+    const imp=txt=>{try{const d=JSON.parse(txt);if(!Array.isArray(d.cards))throw 0;let n=0;
+      for(const c of d.cards){if(!c.id||!c.nick)continue;delete c.cvv;if(!S.set.sensitive)delete c.number;const i=S.cards.findIndex(x=>x.id===c.id);if(i>=0)S.cards[i]={...S.cards[i],...c};else{S.cards.push(c);n++}}
+      for(const t of d.txns||[]){if(t.id&&!S.txns.some(x=>x.id===t.id))S.txns.push(t)}
+      save();closeSheet();render();toast('Imported: '+n+' new card'+(n===1?'':'s'))}catch(err){toast('That is not an import or backup file')}};
+    q('#sImp').onchange=async e=>imp(await e.target.files[0].text());
+    q('#sPasteGo').onclick=()=>imp(q('#sPaste').value);
     const w=q('#sWipe');w.onclick=()=>{if(w.dataset.sure){S=blank();save();closeSheet();render();toast('All data erased')}else{w.dataset.sure=1;w.textContent='Tap again to erase everything'}};
   });
 }
