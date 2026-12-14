@@ -102,7 +102,7 @@ input:focus,select:focus{border-color:var(--acc)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .seg{display:flex;background:var(--bg);border-radius:12px;padding:4px;gap:4px;margin-bottom:12px}
-.seg button{flex:1;min-height:40px;border:0;border-radius:9px;background:none;cursor:pointer;font-weight:500;color:var(--mute)}
+.seg button{flex:1;line-height:1.15;padding:4px 6px;min-height:40px;border:0;border-radius:9px;background:none;cursor:pointer;font-weight:500;color:var(--mute)}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.1)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;margin-bottom:6px}
 .sw small{display:block;color:var(--mute);font-size:13px}
@@ -211,7 +211,7 @@ const hasMk=c=>c&&c.markup!==''&&c.markup!=null;
 const mkOf=c=>hasMk(c)?num(c.markup):num(S.set.mk??3.5);
 const feeFor=(c,inr,cur)=>c&&cur!=='INR'?inr*mkOf(c)/100*(1+num(S.set.gst??18)/100):0;
 const usage=c=>c.usage||(c.vpt===false?'past':'current');
-const USE={current:'Current trip',future:'Future trip',past:'Past trip'};
+const USE={current:'Current trip',future:'Future trip',past:'Past trip / Not eligible'};
 const isVpt=c=>c&&live(c)&&c.network==='Visa'&&usage(c)==='current';
 const masked=c=>'•••• '+(c.last4||'····');
 function spendOf(id,from){return S.txns.filter(t=>t.cardId===id&&(!from||t.date>=from)).reduce((a,t)=>a+t.inr,0)}
@@ -234,7 +234,7 @@ const svgTick='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 function ccHTML(c,big){
   const p=c.kind==='addon'?card(c.primaryId):null;
   return `<button class="cc ${live(c)?'':'off'}" data-card="${esc(c.id)}" style="background:${esc(c.color||COLORS[0])}">
-   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${!live(c)?'Blocked':c.ctype==='Debit'?'Debit':c.kind==='addon'?'Add-on':'Primary'}${live(c)&&usage(c)!=='current'?' · '+(usage(c)==='future'?'Future':'Past'):''}</span></div>
+   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${!live(c)?'Blocked':c.ctype==='Debit'?'Debit':c.kind==='addon'?'Add-on':'Primary'}${live(c)&&usage(c)!=='current'?' · '+(usage(c)==='future'?'Future':'Past / Not eligible'):''}</span></div>
    <div><div class="nk">${esc(c.nick||'Card')}</div><div class="num" id="${big?'bignum':''}">${esc(masked(c))}</div></div>
    <div class="b"><span>${esc(c.holder||'')}${p?' · on '+esc(p.nick):''}<br>${c.expiry?'Exp '+esc(c.expiry):''}</span><span class="net">${esc(c.network||'')}</span></div></button>`;
 }
@@ -251,7 +251,7 @@ function vCards(){
   let h=`<div class="hero"><div class="k">Spent this month</div><div class="big">${R(total)}</div><div class="row"><div><div class="k">International</div><div class="v">${R(intl)}</div></div><div><div class="k">VPT earned</div><div class="v">${R(vp)}</div></div><div><div class="k">Cards</div><div class="v">${S.cards.length}</div></div></div></div>`;
   if(!S.cards.length)return h+`<div class="empty"><h3>Add your first card</h3><p>Primary cards first, then add-ons tagged to them, so they group together.</p><button class="btn" id="addCard">Add a card</button></div>`;
   h+=`<div class="sec"><h2>Your cards</h2><button class="btn ghost" id="addCard" style="min-height:40px">+ Card</button></div><div class="cardsGrid">`;
-  const ctc=curTrip()?.cards||[];const FL={all:'All cards',credit:'Credit cards',debit:'Debit cards',cur:'Current trip',future:'Future trip',past:'Past trip',...(ctc.length?{trip:'On '+curTrip().name}:{}),blocked:'Blocked'};
+  const ctc=curTrip()?.cards||[];const FL={all:'All cards',credit:'Credit cards',debit:'Debit cards',cur:'Current trip',future:'Future trip',past:'Past trip / Not eligible',...(ctc.length?{trip:'On '+curTrip().name}:{}),blocked:'Blocked'};
   const okK=(c,f)=>f==='blocked'?!live(c):!live(c)?false:f==='all'||(f==='credit'&&c.ctype!=='Debit')||(f==='debit'&&c.ctype==='Debit')||(f==='trip'&&ctc.includes(c.id))||(f==='cur'&&usage(c)==='current')||(f==='future'&&usage(c)==='future')||(f==='past'&&usage(c)==='past');
   const ok=c=>okK(c,cardFilter);
   h=h.replace('<div class="cardsGrid">','<div class="filters" style="margin-top:-2px">'+Object.entries(FL).map(([k,l])=>`<button data-cf="${k}" class="${cardFilter===k?'on':''}">${l} <span class="pill" style="margin:0">${S.cards.filter(c=>okK(c,k)).length}</span></button>`).join('')+'</div><div class="cardsGrid">');
@@ -277,7 +277,7 @@ function vVpt(){
   if(!cs.length)return h+`<div class="empty"><h3>No Visa cards yet</h3><p>Add a Visa card with Power Travel turned on to track the ${v.msN}-tap milestone and the ${L(v.cap)} cap.</p></div>`;
   h+=`<div class="box" style="font-size:14px;color:var(--mute)">Two ways to max a card at ${R(v.cap)}: spend about <b style="color:var(--ink)">${L(need(0,0,v.msN))}</b> with <b style="color:var(--ink)">${v.msN} taps</b>, or about <b style="color:var(--ink)">${L(need(0,0,0))}</b> with any number of taps. Rules are editable in Settings.</div>`;
   const fut=S.cards.filter(c=>live(c)&&c.network==='Visa'&&usage(c)==='future'),past=S.cards.filter(c=>live(c)&&c.network==='Visa'&&usage(c)==='past').length;
-  h+=`<p class="hint" style="margin:10px 2px 0">Showing Visa cards set to Current trip.${fut.length?' '+fut.length+' future-trip card'+(fut.length>1?'s are':' is')+' listed at the bottom.':''}${past?' '+past+' past-trip card'+(past>1?'s are':' is')+' left out.':''}</p>`;
+  h+=`<p class="hint" style="margin:10px 2px 0">Showing Visa cards set to Current trip.${fut.length?' '+fut.length+' future-trip card'+(fut.length>1?'s are':' is')+' listed at the bottom.':''}${past?' '+past+' past-trip or not-eligible card'+(past>1?'s are':' is')+' left out.':''}</p>`;
   const by={};for(const c of cs){const e=(c.email||'').trim().toLowerCase()||'No email tagged';(by[e]=by[e]||[]).push(c)}
   for(const [e,list] of Object.entries(by)){
     h+=`<div class="sec"><h2 style="font-size:16px;overflow-wrap:anywhere">${esc(e)}</h2><span>${list.length} card${list.length>1?'s':''}</span></div><div class="list">`;
