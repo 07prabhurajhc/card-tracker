@@ -392,8 +392,9 @@ function planHTML(P){
 function render(){
   const titles={cards:'Cards',vpt:travelSeg==='trips'?'Trips':'Power Travel',plan:'Smart split',txns:'Activity'};
   $('#ttl').textContent=titles[view];
-  const m=$('#main');
+  const m=$('#main');const keepY=lockY===null&&lastView===view?window.scrollY:null;
   m.innerHTML=view==='cards'?vCards():view==='vpt'?`<div class="seg" style="margin-bottom:14px"><button data-seg="trips" class="${travelSeg==='trips'?'on':''}">Trips</button><button data-seg="vpt" class="${travelSeg==='vpt'?'on':''}">Power Travel</button></div>`+(travelSeg==='trips'?vTrips():vVpt()):view==='plan'?vPlan():vTxns();
+  if(keepY!==null)window.scrollTo(0,keepY);lastView=view;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   if(view==='txns'){m.querySelectorAll('[data-tf]').forEach(el=>{const k=el.dataset.tf;if(k==='q'){el.oninput=()=>{clearTimeout(el._t);el._t=setTimeout(()=>{txF.q=el.value;render();const n=$('[data-tf=q]');n.focus();n.setSelectionRange(n.value.length,n.value.length)},350)}}else el.onchange=()=>{txF[k]=el.value;render()}});
     const c=$('#tfClear');if(c)c.onclick=()=>{txF={card:'all',trip:'all',cat:'all',period:'all',q:''};render()};
@@ -404,7 +405,7 @@ function render(){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('#pasteBtn,#addTxBtn,[data-seg],[data-trip],#newTrip,#newTrip2,[data-cf],[data-card],[data-tx],[data-f],[data-quick],[data-pc],#addCard,#gear,nav button');if(!t)return;
-  if(t.closest('nav')){const v=t.dataset.v;if(v==='add')return txForm();if(v!==view){selMode=false;txSel.clear()}view=v;render();scrollTo(0,0);return}
+  if(t.closest('nav')){const v=t.dataset.v;if(v==='add')return txForm();if(v===view)return;selMode=false;txSel.clear();tabY[view]=window.scrollY;view=v;render();scrollTo(0,tabY[v]||0);return}
   if(t.id==='addCard')return cardForm();
   if(t.id==='pasteBtn')return pasteForm();
   if(t.id==='addTxBtn')return txForm();
@@ -425,8 +426,11 @@ document.addEventListener('click',e=>{
 });
 
 /* ---------- sheet ---------- */
-function openSheet(html,bind){const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;$('#scrim').classList.add('on');s.classList.add('on');s.scrollTop=0;s.querySelectorAll('.x').forEach(b=>b.onclick=closeSheet);bind&&bind(s)}
-function closeSheet(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on')}
+let lockY=null,lastView=null;const tabY={};
+function lockBody(){if(lockY!==null)return;lockY=window.scrollY;const b=document.body.style;b.position='fixed';b.top=-lockY+'px';b.left='0';b.right='0';b.width='100%'}
+function unlockBody(){if(lockY===null)return;const y=lockY;lockY=null;const b=document.body.style;b.position=b.top=b.left=b.right=b.width='';window.scrollTo(0,y)}
+function openSheet(html,bind){lockBody();const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;$('#scrim').classList.add('on');s.classList.add('on');s.scrollTop=0;s.querySelectorAll('.x').forEach(b=>b.onclick=closeSheet);bind&&bind(s)}
+function closeSheet(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on');unlockBody()}
 $('#scrim').onclick=closeSheet;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 
