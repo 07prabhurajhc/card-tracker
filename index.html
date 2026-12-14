@@ -165,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-6';
+const APP_VER='2026.12.15-7';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -215,8 +215,8 @@ const liveCards=()=>S.cards.filter(live);
 const primaries=()=>S.cards.filter(c=>c.kind!=='addon'&&live(c));
 const addonsOf=id=>S.cards.filter(c=>c.kind==='addon'&&c.primaryId===id&&live(c));
 const hasMk=c=>c&&c.markup!==''&&c.markup!=null;
-const mkOf=c=>{if(hasMk(c))return num(c.markup);const p=c&&c.kind==='addon'?card(c.primaryId):null;return hasMk(p)?num(p.markup):num(S.set.mk??3.5)};
-const mkSrc=c=>hasMk(c)?'':(c&&c.kind==='addon'&&hasMk(card(c.primaryId))?' (from primary)':' (default)');
+const mkOf=c=>{if(hasMk(c))return num(c.markup);const p=c&&c.kind==='addon'?card(c.primaryId):null;if(hasMk(p))return num(p.markup);const P=profOf(c);return P&&P.mk!=null?P.mk:num(S.set.mk??3.5)};
+const mkSrc=c=>hasMk(c)?'':(c&&c.kind==='addon'&&hasMk(card(c.primaryId))?' (from primary)':profOf(c)?' (bank rate)':' (default)');
 const hasRw=c=>c&&c.rw!==''&&c.rw!=null;
 const rwOf=c=>{if(hasRw(c))return num(c.rw);const p=c&&c.kind==='addon'?card(c.primaryId):null;return hasRw(p)?num(p.rw):null};
 function setRw(c,v){c.rw=v;if(c.kind!=='addon')S.cards.filter(a=>a.kind==='addon'&&a.primaryId===c.id).forEach(a=>a.rw=v)}
@@ -386,6 +386,87 @@ function makePlan(){
   S.plan={amt,cur,card:sel,route,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
   setTimeout(()=>document.querySelector('.plan')?.scrollIntoView({behavior:'smooth'}),50);
 }
+
+/* ---------- reward programmes (published terms, checked 14 Dec 2026; rates are points per ₹100) ---------- */
+const EXC=['Forex & fees'];
+const PROF={
+ magnus:{n:'Axis Magnus',u:'EDGE pts',pv:0.4,mk:2,dom:6,intl:6,ex:['Fuel','Bills & utilities','Visa & insurance'],tier:{over:150000,hi:17.5,hi27:12,from27:'2027-01-01',cap:20000,intl:true},
+  note:'12 pts/₹200; 35/₹200 on monthly spend above ₹1.5L (24 from 1 Jan 2027), extra capped at 20,000 pts a month. Transfers 5:2 to most airlines (5:1 to Accor, Qatar, BA). ₹0.40 per point is a typical value.',src:'https://cardadvisor.in/articles/axis-magnus-credit-card-review-2026'},
+ avios:{n:'IndusInd Avios Visa Infinite (Qatar)',u:'Avios',pv:1,mk:1.5,dom:1.5,intl:3,ex:['Fuel'],low:{cats:['Bills & utilities','Visa & insurance'],r:0.5},ms:[{at:800000,pts:18000},{at:1600000,pts:18000}],
+  note:'6 Avios/₹200 in person at Qatar Airways destinations (UAE included), 3/₹200 on other spends, 5/₹200 on qatarairways.com. Markup 1.5% at those destinations, 3.5% elsewhere. Qatar says GPay, Apple Pay and Samsung Pay spends don\'t earn bonus Avios. Milestones: 18,000 Avios at ₹8L and again at ₹16L a year.',src:'https://www.qatarairways.com/en/Privilege-Club/our-partners/indusind-bank-credit-cards.html'},
+ kotakair:{n:'Kotak Air+',u:'Air Miles',pv:1,mk:2,dom:2,intl:0,ex:['Fuel','Bills & utilities','Visa & insurance'],
+  note:'2 miles/₹100; 5/₹100 on Kotak Unbox flights and hotels. International spends earn nothing. ₹1 per mile on Unbox; from 1 Jan 2027 each redemption costs ₹99 + GST.',src:'https://points.casa/credit-cards/kotak/air-plus/'},
+ equitas:{n:'Equitas PowerMiles',u:'pts',pv:0.5,mk:2,dom:3,intl:9,ex:['Fuel'],
+  note:'3 pts/₹100, triple on international. Points worth ₹0.75 (₹60k/month) or ₹1 (₹1L/month) on travel until 1 Feb 2027, ₹0.50 after; ₹1L/month also refunds the markup. 1:1 to Air India.',src:'https://points.casa/credit-cards/equitas/powermiles/'},
+ safari:{n:'RBL World Safari',u:'pts',pv:0.25,mk:0,dom:2,intl:0,travel:5,ms:[{at:250000,pts:10000},{at:500000,pts:15000},{at:750000,inr:10000,label:'₹10,000 voucher'}],
+  note:'0% markup, but international purchases earn no points. 2 pts/₹100, 5 on travel. Milestones a membership year: 10,000 pts at ₹2.5L, 15,000 at ₹5L, ₹10,000 voucher at ₹7.5L. Point value not published; ₹0.25 assumed.',src:'https://www.rbl.bank.in/personal-banking/cards/credit-cards/world-safari-credit-card'},
+ iocxtra:{n:'IndianOil RBL XTRA',u:'fuel pts',pv:0.5,mk:3.5,dom:2,intl:2,fuel:{r:15,cap:2000},qms:{every:75000,pts:1000},
+  note:'15 pts/₹100 on IndianOil fuel (max 2,000 pts a month), 2 on other spends, 1,000 pts per ₹75,000 a quarter. ₹0.50 per point at IndianOil, ₹0.10 elsewhere. International rate and markup aren\'t published; 2 pts and 3.5% assumed.',src:'https://cardadvisor.in/articles/rbl-indianoil-xtra-credit-card-review-2026'},
+ amexpr:{n:'Amex Platinum Reserve',u:'MR pts',pv:0.5,mk:3.5,dom:2,intl:2,ex:['Fuel','Bills & utilities','Visa & insurance'],
+  note:'1 pt/₹50. ₹1,000 voucher each month after enrolling and reaching the monthly spend on Amex\'s page. ₹0.50 per point (vouchers).',src:'https://cardadvisor.in/articles/amex-platinum-reserve-credit-card-review-2026'},
+ timesblack:{n:'ICICI Times Black',u:'pts',pv:0.4,mk:1.49,dom:2,intl:2.5,ex:['Fuel'],
+  note:'2 pts/₹100, 2.5 on international. ₹0.40 per point as statement credit, about ₹1 transferred 1:1 to Air India. Milestone benefits at ₹2L and ₹10L a year.',src:'https://cardadvisor.in/articles/times-black-icici-credit-card-review-2026'},
+ ashva:{n:'IDFC FIRST Ashva',u:'pts',pv:0.25,mk:0,dom:10/3,intl:4/3,ex:['Fuel'],low:{cats:['Bills & utilities','Visa & insurance'],r:2/3},tier:{over:20000,hi:20/3},ms:[{at:800000,pts:7500}],
+  note:'Per ₹150: 5 pts up to ₹20,000 a cycle, 10 above; international 2 (from 26 Oct 2026). 0% markup. ₹0.25 per point (₹0.40 on app travel). 7,500 pts at ₹8L a year.',src:'https://www.idfcfirst.bank.in/credit-card/metal-credit-card/ashva'},
+ diamond:{n:'IDFC FIRST Diamond Reserve',u:'pts',pv:0.25,mk:0,dom:2,intl:0,ex:['Fuel'],low:{cats:['Bills & utilities','Visa & insurance'],r:2/3},tier:{over:20000,hi:20/3},
+  note:'Per ₹150: 3 pts up to ₹20,000 a cycle, 10 above. 0% markup, but international spends earn no points. ₹0.25 per point.',src:'https://cardadvisor.in/cards/idfc-diamond-reserve'},
+ neuinf:{n:'Tata Neu Infinity HDFC',u:'NeuCoins',pv:1,mk:2,dom:1.5,intl:1.5,ex:['Fuel'],
+  note:'1.5% NeuCoins on non-Tata spends, 5% on Tata brands. No separate international rate is published; 1.5% assumed. Markup 2% (one source says 1.75%).',src:'https://cardadvisor.in/cards/hdfc-tata-neu-infinity'},
+ amazonpay:{n:'Amazon Pay ICICI',u:'₹ back',pv:1,mk:1.99,dom:1,intl:0,ex:['Fuel','Bills & utilities'],
+  note:'5% on Amazon (Prime), 3% otherwise, 1% elsewhere. International spends earn nothing. Markup 1.99% since Oct 2025.',src:'https://cardadvisor.in/cards/icici-amazon-pay'},
+ flipkart:{n:'Flipkart Axis',u:'₹ back',pv:1,mk:3.5,dom:1,intl:1,ex:['Fuel','Bills & utilities','Visa & insurance'],
+  note:'5% Flipkart and Cleartrip, 7.5% Myntra (₹4,000 cap each a quarter), 4% Swiggy, 1% elsewhere. International cashback isn\'t clearly published; 1% assumed.',src:'https://cardadvisor.in/articles/axis-bank-flipkart-credit-card-review-2026'},
+ burgdebit:{n:'Axis Burgundy debit',u:'EDGE pts',pv:0.2,mk:3.5,dom:1,intl:3,ex:['Fuel','Bills & utilities','Visa & insurance'],capM:2000,
+  note:'2 pts/₹200, 6 on international, max 2,000 pts a month. Point value not published; ₹0.20 assumed.',src:'https://www.paisabazaar.com/axis-bank/burgundy-debit-card/'},
+ none:{n:'No rewards',u:'pts',pv:0,mk:3.5,dom:0,intl:0,note:'No reward programme. Set a reward % in Edit card if this card does earn.'}
+};
+const RP_GUESS=[[/magnus/i,'magnus'],[/avios/i,'avios'],[/air ?\+|air plus/i,'kotakair'],[/power ?miles/i,'equitas'],[/safari/i,'safari'],[/indian ?oil|xtra/i,'iocxtra'],[/platinum reserve/i,'amexpr'],[/times black/i,'timesblack'],[/ashva|ashwa/i,'ashva'],[/diamond reserve/i,'diamond'],[/tata neu/i,'neuinf'],[/amazon/i,'amazonpay'],[/flipkart/i,'flipkart'],[/burgundy/i,'burgdebit']];
+function guessRp(c){const t=(c.nick||'')+' '+(c.bank||'');for(const [re,k] of RP_GUESS)if(re.test(t))return k;return c.ctype==='Debit'?'none':''}
+const rpOf=c=>{if(!c)return null;const p=c.kind==='addon'&&c.primaryId?card(c.primaryId):null;const k=(p&&p.rp)||c.rp;return k&&PROF[k]?k:null};
+const profOf=c=>PROF[rpOf(c)]||null;
+const pvOf=c=>{const p=c.kind==='addon'&&c.primaryId?card(c.primaryId):c;return p&&p.pv!==''&&p.pv!=null?num(p.pv):(profOf(c)?.pv??0)};
+function migRewards(){let n=0;for(const c of S.cards){if(c.rp===undefined&&c.kind!=='addon'){c.rp=guessRp(c);n++}}if(n){recalcFees();save()}}
+/* points for every card txn: {txId:{pts,inr}} ; tiers & caps per family per calendar month */
+function rewardsMap(){
+  const fam={};for(const t of S.txns){const c=card(t.cardId);if(!c)continue;const k=c.kind==='addon'&&c.primaryId?c.primaryId:c.id;(fam[k]=fam[k]||[]).push(t)}
+  const out={};
+  for(const k in fam){const pc=card(k)||card(fam[k][0].cardId),P=profOf(pc);if(!P)continue;const pv=pvOf(pc);
+    const list=fam[k].slice().sort((a,b)=>a.date.localeCompare(b.date)||a.ts-b.ts);const mo={};
+    for(const t of list){const m=t.date.slice(0,7),M=mo[m]=mo[m]||{sp:0,extra:0,fuel:0,all:0};const amt=t.inr;let r;
+      if(EXC.includes(t.cat)||(P.ex||[]).includes(t.cat)){out[t.id]={pts:0,inr:0};continue}
+      if(t.intl)r=P.intl;else if(P.low&&P.low.cats.includes(t.cat))r=P.low.r;else if(P.travel&&['Flights','Hotel'].includes(t.cat))r=P.travel;else r=P.dom;
+      let pts;
+      if(P.fuel&&t.cat==='Fuel'&&!t.intl){const f=Math.min(amt*P.fuel.r/100,Math.max(0,P.fuel.cap-M.fuel));M.fuel+=f;pts=f}
+      else{pts=amt*r/100;
+        const T=P.tier;if(T&&(!t.intl||T.intl)&&!(P.low&&P.low.cats.includes(t.cat))){const hi=T.from27&&t.date>=T.from27?T.hi27:T.hi;const above=Math.max(0,M.sp+amt-Math.max(T.over,M.sp));let ex=above*(hi-r)/100;if(T.cap)ex=Math.min(ex,Math.max(0,T.cap-M.extra));M.extra+=ex;pts+=ex}
+        M.sp+=amt}
+      if(P.capM){pts=Math.min(pts,Math.max(0,P.capM-M.all))}M.all+=pts;
+      out[t.id]={pts,inr:pts*pv}}
+  }return out}
+/* year summary for a card family (calendar year) */
+function rewardYear(c,yr){const k=c.kind==='addon'&&c.primaryId?c.primaryId:c.id,ids=S.cards.filter(x=>x.id===k||(x.kind==='addon'&&x.primaryId===k)).map(x=>x.id),P=profOf(c),M=rewardsMap();
+  const tx=S.txns.filter(t=>ids.includes(t.cardId)&&t.date.startsWith(yr));const pts=tx.reduce((a,t)=>a+(M[t.id]?.pts||0),0);
+  const elig=tx.filter(t=>!EXC.includes(t.cat)).reduce((a,t)=>a+t.inr,0);
+  const mo=tx.filter(t=>t.date.startsWith(today().slice(0,7))).reduce((a,t)=>a+(M[t.id]?.pts||0),0);
+  return{P,pts,mo,elig,pv:pvOf(c),tx}}
+/* effective international return % (reward value − forex incl GST) */
+function intlNet(c,cur){const gst=num(S.set.gst??18),P=profOf(c),fx=cur==='INR'?0:mkOf(c)*(1+gst/100);const rw=rwOf(c);const r=rw!=null?rw:(P?(cur==='INR'?P.dom:P.intl)*pvOf(c):null);return{rw:r,fx,net:(r??0)-fx,src:rw!=null?'yours':P?P.n:''}}
+
+
+const fp=n=>Math.round(n).toLocaleString('en-IN');
+const rt=r=>{const x=Math.round(r*100)/100;return x+''};
+function rewardBox(c){
+  const P=profOf(c);
+  if(!P)return `<div class="sec"><h2>Rewards</h2></div><p class="hint" style="margin:0">Pick this card's reward programme in Edit card to see points and their value.</p>`;
+  const yr=today().slice(0,4),Y=rewardYear(c,yr),N=intlNet(c,'AED'),pv=Y.pv;
+  let h=`<div class="sec"><h2>Rewards</h2><span>${esc(P.n)}</span></div><div class="box">
+  <div class="kv"><div><small>This month</small><b>${fp(Y.mo)} ${esc(P.u)}</b><small>≈ ${R(Y.mo*pv)}</small></div><div><small>${yr}${c.kind==='addon'?' (with primary)':''}</small><b>${fp(Y.pts)} ${esc(P.u)}</b><small>≈ ${R(Y.pts*pv)}</small></div>
+  <div><small>Per ₹100 spent</small><b>${rt(P.dom)} here · ${rt(P.intl)} abroad</b></div><div><small>Abroad, after forex</small><b style="color:${N.net>=0?'var(--acc)':'var(--coral)'}">${N.net>=0?'+':'−'}${Math.abs(Math.round(N.net*100)/100)}%</b><small>${rt(N.rw??0)}% back − ${rt(N.fx)}% forex</small></div></div>`;
+  const sp=Y.elig;
+  (P.ms||[]).forEach(m=>{const done=sp>=m.at;h+=`<div style="margin-top:10px;font-size:13px"><div style="display:flex;justify-content:space-between"><span>${m.label?esc(m.label):fp(m.pts)+' '+esc(P.u)} at ${L(m.at)} a year</span><b>${done?'Earned':L(m.at-sp)+' to go'}</b></div><div class="bar" style="margin-top:4px;height:6px"><i class="${done?'done':''}" style="width:${Math.min(100,sp/m.at*100)}%"></i></div></div>`});
+  if(P.qms){const q0=today().slice(0,5)+String(Math.floor((+today().slice(5,7)-1)/3)*3+1).padStart(2,'0');const qs=Y.tx.filter(t=>t.date.slice(0,7)>=q0&&!EXC.includes(t.cat)).reduce((a,t)=>a+t.inr,0);h+=`<p class="hint" style="margin:10px 0 0">This quarter ${R(qs)}: ${fp(Math.floor(qs/P.qms.every)*P.qms.pts)} bonus pts so far (${fp(P.qms.pts)} per ${L(P.qms.every)}).</p>`}
+  h+=`<p class="hint" style="margin:10px 0 0">${esc(P.note)} Valued at ₹${pv} per point${c.pv!==''&&c.pv!=null&&c.kind!=='addon'?' (yours)':''}. Points from logged spends, by calendar month and year; your bank's statement is final. <a href="${esc(P.src)}" target="_blank" rel="noopener" style="color:var(--acc)">Source</a>, checked 14 Dec 2026.</p></div>`;
+  return h}
 /* credit limit left: limit minus spend logged on the current trip (or since campaign start) and planned in this split; add-ons without own limit share the primary's */
 const famKey=c=>c.kind==='addon'&&!num(c.limit)&&c.primaryId?c.primaryId:c.id;
 function limLeft(c,out){const lim=limOf(c);if(!lim)return Infinity;const k=famKey(c),tr=curTrip(),from=tr?null:V().start;
@@ -395,8 +476,8 @@ function limLeft(c,out){const lim=limOf(c);if(!lim)return Infinity;const k=famKe
 /* best cards for what VPT can't cover */
 function bestCards(P){
   const tr=curTrip(),ctc=(tr?.cards||[]).filter(id=>live(card(id))),all=!ctc.length||P.all,gst=num(S.set.gst??18);
-  const pool=liveCards().filter(c=>all||ctc.includes(c.id)).map(c=>{const lim=limOf(c),k=famKey(c),rw=rwOf(c),mk=mkOf(c),fx=P.cur==='INR'?0:mk*(1+gst/100);
-    return{c,k,lim,rw,mk,fx,net:(rw??0)-fx,avail:limLeft(c,P.out)}}).filter(o=>o.avail>=1)
+  const pool=liveCards().filter(c=>all||ctc.includes(c.id)).map(c=>{const lim=limOf(c),k=famKey(c),mk=mkOf(c),N=intlNet(c,P.cur);
+    return{c,k,lim,rw:N.rw,src:N.src,mk,fx:N.fx,net:N.net,avail:limLeft(c,P.out)}}).filter(o=>o.avail>=1)
     .sort((a,b)=>b.net-a.net||(b.avail===Infinity?1e15:b.avail)-(a.avail===Infinity?1e15:a.avail));
   let X=P.left;const pick=[],famLeft={};
   for(const o of pool){if(X<1)break;const room=famLeft[o.k]??o.avail;if(room<1)continue;const use=Math.min(X,room);famLeft[o.k]=room-use;X-=use;pick.push({...o,use})}
@@ -407,14 +488,14 @@ function bestHTML(P){
   const B=bestCards(P),pc=n=>(n>0?'+':n<0?'−':'')+Math.abs(Math.round(n*100)/100)+'%';
   const line=(o,amt)=>{const D=num(o.c.daily)||Infinity,days=amt&&D<Infinity?Math.ceil(amt/D):1;
     return `<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(o.c.color)}"></span><div style="flex:1;min-width:0"><b>${esc(o.c.nick)}</b> <span style="color:var(--mute);font-size:13px">••${esc(o.c.last4||'')}</span><div style="font-size:13px;color:var(--mute)">${amt?R(amt)+(P.cur!=='INR'?' ('+esc(F(amt/P.rate,P.cur))+')':'')+(days>1?' over '+days+' days':'')+' · ':''}net ${pc(o.net)}</div></div>${amt?`<b style="font-family:var(--hd);color:${o.net>=0?'var(--ok,#1a7f4b)':'var(--coral)'}">${o.net*amt/100>=0?'+':'−'}${R(Math.abs(o.net*amt/100))}</b>`:''}</div>
-    <p class="hint" style="margin:8px 0 0">Reward ${o.rw==null?'<b>not set</b>':o.rw+'%'}${P.cur!=='INR'?` · forex ${o.mk}% + GST = ${Math.round(o.fx*100)/100}%`:''} · ${o.lim?'about '+R(o.avail)+' limit left':'credit limit not set'}${D<Infinity?' · daily '+R(D):''}</p></div>`};
+    <p class="hint" style="margin:8px 0 0">Reward ${o.rw==null?'<b>not set</b>':(Math.round(o.rw*100)/100)+'%'+(o.src&&o.src!=='yours'?' ('+esc(o.src)+')':'')}${P.cur!=='INR'?` · forex ${o.mk}% + GST = ${Math.round(o.fx*100)/100}%`:''} · ${o.lim?'about '+R(o.avail)+' limit left':'credit limit not set'}${D<Infinity?' · daily '+R(D):''}</p></div>`};
   let h=`<div class="sec" style="margin-top:16px"><h2>Best cards for the rest</h2><span>${R(P.left)}</span></div>`;
   if(B.ctc.length)h+=`<div class="sw" style="margin-bottom:8px"><span>Include cards not on ${esc(B.trip.name)}</span><input type="checkbox" class="tg" id="pAll" ${B.all?'checked':''}></div>`;
   if(!B.pick.length)h+=`<div class="warnbox">No card has limit left for this. Set credit limits on your cards, or include cards not on this trip.</div>`;
   B.pick.forEach(o=>h+=line(o,o.use));
   if(B.rest>=1)h+=`<div class="warnbox">${R(B.rest)} is still over the limits left on these cards.</div>`;
   if(B.others.length)h+=`<details style="margin-top:6px"><summary>Next best options</summary>${B.others.map(o=>line(o,0)).join('')}</details>`;
-  h+=`<p class="hint">Net % = reward rate minus forex markup with GST. Limit left = credit limit minus spend logged ${B.trip?'on '+esc(B.trip.name):'since '+fdate(V().start)} and this split; add-ons share their primary's limit. ${[...B.pick,...B.others].some(o=>o.rw==null)?'Cards without a reward rate count as 0%: add it in Edit card or Settings → Forex charges.':''}</p>`;
+  h+=`<p class="hint">Net % = reward rate minus forex markup with GST. Limit left = credit limit minus spend logged ${B.trip?'on '+esc(B.trip.name):'since '+fdate(V().start)} and this split; add-ons share their primary's limit. ${[...B.pick,...B.others].some(o=>o.rw==null)?'Cards without a reward programme or rate count as 0%: pick one in Edit card.':''}</p>`;
   return h;
 }
 function addDays(d,n){const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
@@ -494,6 +575,7 @@ function cardDetail(id){
   h+=`<div class="kv" style="margin-top:12px"><div><small>This month</small><b>${R(spendOf(c.id,ms))}</b></div><div><small>${p?'Shares limit of':'Credit limit'}</small><b>${p?esc(p.nick):c.limit?R(c.limit):'—'}</b></div><div><small>Daily limit</small><b>${c.daily?R(c.daily):'—'}</b></div><div><small>Forex markup + GST</small><b>${esc(mkOf(c))}%${mkSrc(c)}</b><small>+ ${esc(S.set.gst??18)}% GST on it</small></div></div>`;
   if(c.email)h+=`<p class="hint" style="margin:10px 0 0">VPT email: <b style="color:var(--ink)">${esc(c.email)}</b></p>`;
   if(ads.length)h+=`<p class="hint" style="margin:6px 0 0">Add-ons: ${ads.map(a=>esc(a.nick)).join(', ')}</p>`;
+  h+=rewardBox(c);
   if(live(c))h+=`<p class="hint" style="margin:14px 0 6px">Use this card for</p><div class="seg" style="margin-bottom:0">${Object.entries(USE).map(([k,l])=>`<button data-use="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>${usage(c)!=='current'&&c.network==='Visa'?'<p class="hint" style="margin:6px 0 0">Left out of current Power Travel totals and smart split.</p>':''}`;
   if(isVpt(c)){const s=stat(c);
     h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="font-size:14px"><b>${Math.min(s.n,v.msN)} of ${v.msN} transactions</b><br><span style="color:var(--mute);font-size:13px">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
@@ -508,8 +590,9 @@ function cardDetail(id){
       <button class="path ${rt==='auto'?'best':''}" data-route="auto" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='auto'?'✓ ':''}Let the app decide</b><p>Split picks whichever earns more for the amount you enter.</p></button>`}
     h+='</div>';
   }
+  const RM=rewardsMap(),PU=profOf(c)?.u||'pts';
   const allTx=sortTx(S.txns.filter(t=>t.cardId===c.id),S.cardSort||'new'),allN=allTx.length,showAll=cardShowAll===c.id,tx=showAll?allTx:allTx.slice(0,10);
-  if(allN)h+=`<div class="sec"><h2>Transactions <span class="pill">${allN}</span></h2><button class="btn ghost" id="manageTx" style="min-height:36px;font-size:14px;padding:0 12px">Select &amp; delete</button></div><div style="margin-bottom:8px">${sortSel(S.cardSort||'new','id="cSort"')}</div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${fdate(t.date)}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>${allN>tx.length?`<button class="btn ghost w" id="cAll" style="margin-top:8px;min-height:42px">Show all ${allN}</button>`:''}`;
+  if(allN)h+=`<div class="sec"><h2>Transactions <span class="pill">${allN}</span></h2><button class="btn ghost" id="manageTx" style="min-height:36px;font-size:14px;padding:0 12px">Select &amp; delete</button></div><div style="margin-bottom:8px">${sortSel(S.cardSort||'new','id="cSort"')}</div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${fdate(t.date)}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}${RM[t.id]?.pts>=0.5?' · +'+fp(RM[t.id].pts)+' '+esc(PU):''}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>${allN>tx.length?`<button class="btn ghost w" id="cAll" style="margin-top:8px;min-height:42px">Show all ${allN}</button>`:''}`;
   h+=(live(c)?`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div><div class="two" style="margin-top:10px"><button class="btn ghost" id="repl">Replace card</button><button class="btn warn" id="blk">Block card</button></div>`:`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn ghost" id="unblk">Unblock</button></div>`)+``;
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
@@ -546,7 +629,8 @@ function cardForm(id){
   :`<div class="two"><label class="f"><span>Last 4 digits</span><input id="fL4" inputmode="numeric" maxlength="4" value="${esc(c.last4||'')}"></label><label class="f"><span>Expiry (MM/YY)</span><input id="fExp" value="${esc(c.expiry||'')}" placeholder="08/29" inputmode="numeric"></label></div><p class="hint">Full number and CVV are off. Turn them on in Settings if you want them stored on this phone.</p>`}
   <div class="two"><label class="f"><span id="limLbl">${c.kind==='addon'?'Own sub-limit (optional)':'Credit limit (₹)'}</span><input id="fLim" inputmode="numeric" value="${esc(c.limit||'')}"></label><label class="f"><span>Daily spend limit (₹)</span><input id="fDaily" inputmode="numeric" value="${esc(c.daily||'')}"></label></div>
   <label class="f"><span>Forex markup % before GST (${esc(S.set.gst??18)}% GST added automatically)${c.kind==='addon'?'':'. Add-ons get the same.'}</span><input id="fMk" inputmode="decimal" value="${esc(hasMk(c)?c.markup:'')}" placeholder="${c.kind==='addon'&&hasMk(card(c.primaryId))?'Primary: '+esc(card(c.primaryId).markup)+'%':'Default '+esc(S.set.mk??3.5)+'%'}"></label>
-  <label class="f"><span>Reward rate % on international spend (value of points or cashback)${c.kind==='addon'?'':'. Add-ons get the same.'}</span><input id="fRw" inputmode="decimal" value="${esc(hasRw(c)?c.rw:'')}" placeholder="${c.kind==='addon'&&hasRw(card(c.primaryId))?'Primary: '+esc(card(c.primaryId).rw)+'%':'e.g. 2'}"></label>
+  <div id="rpWrap" style="display:${c.kind==='addon'?'none':'block'}"><div class="two"><label class="f"><span>Reward programme</span><select id="fRp"><option value="">Not set</option>${Object.entries(PROF).map(([k,P])=>`<option value="${k}" ${(c.rp??guessRp(c))===k?'selected':''}>${esc(P.n)}</option>`).join('')}</select></label><label class="f"><span>₹ per point (blank = typical)</span><input id="fPv" inputmode="decimal" value="${esc(c.pv??'')}" placeholder="${esc(PROF[c.rp??guessRp(c)]?.pv??'')}"></label></div></div>
+  <label class="f"><span>Own reward % on international spend (overrides the programme; usually leave blank)${c.kind==='addon'?'':'. Add-ons get the same.'}</span><input id="fRw" inputmode="decimal" value="${esc(hasRw(c)?c.rw:'')}" placeholder="${c.kind==='addon'&&hasRw(card(c.primaryId))?'Primary: '+esc(card(c.primaryId).rw)+'%':'e.g. 2'}"></label>
   <span style="font-size:13px;color:var(--mute);font-weight:500">Use this card for</span><div class="seg" id="fUse" style="margin-top:5px">${Object.entries(USE).map(([k,l])=>`<button type="button" data-u="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>
   <div id="vptBox">
   <label class="f"><span>Email registered for VPT</span><input id="fMail" type="email" autocomplete="off" value="${esc(c.email||'')}" placeholder="you@example.com"></label></div>
@@ -555,14 +639,14 @@ function cardForm(id){
   ${id?'<button class="btn warn w" id="del" style="margin-top:10px">Delete card</button>':''}`;
   openSheet(h,s=>{
     const q=x=>s.querySelector(x);
-    s.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{c.kind=b.dataset.k;s.querySelectorAll('#kind button').forEach(x=>x.classList.toggle('on',x===b));q('#primWrap').style.display=c.kind==='addon'?'block':'none';q('#limLbl').textContent=c.kind==='addon'?'Own sub-limit (optional)':'Credit limit (₹)'});
+    s.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{c.kind=b.dataset.k;s.querySelectorAll('#kind button').forEach(x=>x.classList.toggle('on',x===b));q('#primWrap').style.display=c.kind==='addon'?'block':'none';q('#rpWrap').style.display=c.kind==='addon'?'none':'block';q('#limLbl').textContent=c.kind==='addon'?'Own sub-limit (optional)':'Credit limit (₹)'});
     s.querySelectorAll('#fUse button').forEach(b=>b.onclick=()=>s.querySelectorAll('#fUse button').forEach(x=>x.classList.toggle('on',x===b)));
     const net=()=>q('#vptBox').style.display=q('#fNet').value==='Visa'?'block':'none';q('#fNet').onchange=net;net();
     s.querySelectorAll('.swatches button').forEach(b=>b.onclick=()=>{c.color=b.dataset.c;s.querySelectorAll('.swatches button').forEach(x=>x.classList.toggle('on',x===b))});
     q('#fExp').oninput=e=>{let v=e.target.value.replace(/\D/g,'').slice(0,4);if(v.length>2)v=v.slice(0,2)+'/'+v.slice(2);e.target.value=v};
     q('#save').onclick=()=>{
       c.nick=q('#fNick').value.trim();c.bank=q('#fBank').value.trim();c.holder=q('#fHolder').value.trim();c.network=q('#fNet').value;
-      c.expiry=q('#fExp').value.trim();c.limit=num(q('#fLim').value)||'';c.daily=num(q('#fDaily').value)||'';const mkv=q('#fMk').value.trim()===''?'':num(q('#fMk').value);const rwv=q('#fRw').value.trim()===''?'':num(q('#fRw').value);
+      c.expiry=q('#fExp').value.trim();c.limit=num(q('#fLim').value)||'';c.daily=num(q('#fDaily').value)||'';const mkv=q('#fMk').value.trim()===''?'':num(q('#fMk').value);const rwv=q('#fRw').value.trim()===''?'':num(q('#fRw').value);if(c.kind!=='addon'){c.rp=q('#fRp').value;c.pv=q('#fPv').value.trim()===''?'':num(q('#fPv').value)}
       c.usage=s.querySelector('#fUse button.on').dataset.u;delete c.vpt;c.ctype=q('#fType').value;c.email=q('#fMail').value.trim();
       if(sens){const n=q('#fNum').value.replace(/\D/g,'');if(n&&(n.length<12||!luhn(n))){toast('That card number looks wrong');return}c.number=n;c.last4=n.slice(-4)||c.last4;c.cvv=q('#fCvv').value.replace(/\D/g,'')}
       else c.last4=q('#fL4').value.replace(/\D/g,'').slice(0,4);
@@ -608,7 +692,7 @@ function replaceForm(id){
 function luhn(n){let s=0,alt=false;for(let i=n.length-1;i>=0;i--){let d=+n[i];if(alt){d*=2;if(d>9)d-=9}s+=d;alt=!alt}return s%10===0}
 
 /* ---------- trips ---------- */
-const CATS=['Flights','Hotel','Food & drinks','Shopping','Transport','Activities','Visa & insurance','Forex & fees','Other'];
+const CATS=['Flights','Hotel','Food & drinks','Shopping','Transport','Activities','Fuel','Bills & utilities','Visa & insurance','Forex & fees','Other'];
 const PAYS={'pay:cash':'Cash','pay:forex':'Forex card','pay:other':'UPI / other'};
 const trip=id=>(S.trips||[]).find(t=>t.id===id);
 const curTrip=()=>{const t=trip(S.curTrip);return t&&t.status!=='archived'?t:null};
@@ -671,12 +755,12 @@ function tripForm(id){
   });
 }
 function tripText(tr){const s=tripSum(tr),L2=(l)=>l.map(([k,v])=>`  ${k}: ${R(v)}`).join('\n');
-  return `${tr.name}${tr.dest?' ('+tr.dest+')':''}\n${tr.start?fdate(tr.start):''}${tr.end?' to '+fdate(tr.end):''}\n\nTotal: ${R(s.total)}\n  Spends: ${R(s.base)}\n  Forex charges: ${R(s.fees)}\n  International: ${R(s.intl)}\n${tr.budget?'Budget: '+R(tr.budget)+'\n':''}\nBy category\n${L2(s.cat)}\n\nBy card / payment\n${L2(s.pay)}\n\nBy currency\n${Object.entries(s.curs).map(([c,v])=>`  ${c}: ${F(v.f,c)} = ${R(v.inr)}${c!=='INR'?' (avg '+(v.inr/v.f).toFixed(2)+')':''}${v.fee?' + '+R(v.fee)+' charges':''}`).join('\n')}\n\nBy day\n${L2(s.day.map(([d,v])=>[fdate(d),v]))}\n\nExpenses\n${s.tx.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(t=>`  ${t.date}  ${t.merchant||t.cat||'Spend'}  ${t.cur!=='INR'?F(t.amt,t.cur)+' = ':''}${R(t.inr)}${t.fee?' + '+R(t.fee):''}  [${payName(t)}]`).join('\n')}`}
+  return `${tr.name}${tr.dest?' ('+tr.dest+')':''}\n${tr.start?fdate(tr.start):''}${tr.end?' to '+fdate(tr.end):''}\n\nTotal: ${R(s.total)}\n  Spends: ${R(s.base)}\n  Forex charges: ${R(s.fees)}\n  Card rewards (approx): ${R((()=>{const RM=rewardsMap();return s.tx.reduce((x,t)=>x+(RM[t.id]?.inr||0),0)})())}\n  International: ${R(s.intl)}\n${tr.budget?'Budget: '+R(tr.budget)+'\n':''}\nBy category\n${L2(s.cat)}\n\nBy card / payment\n${L2(s.pay)}\n\nBy currency\n${Object.entries(s.curs).map(([c,v])=>`  ${c}: ${F(v.f,c)} = ${R(v.inr)}${c!=='INR'?' (avg '+(v.inr/v.f).toFixed(2)+')':''}${v.fee?' + '+R(v.fee)+' charges':''}`).join('\n')}\n\nBy day\n${L2(s.day.map(([d,v])=>[fdate(d),v]))}\n\nExpenses\n${s.tx.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(t=>`  ${t.date}  ${t.merchant||t.cat||'Spend'}  ${t.cur!=='INR'?F(t.amt,t.cur)+' = ':''}${R(t.inr)}${t.fee?' + '+R(t.fee):''}  [${payName(t)}]`).join('\n')}`}
 function tripDetail(id){
-  const tr=trip(id);if(!tr)return;const s=tripSum(tr),days=tripDays(tr);
+  const tr=trip(id);if(!tr)return;const s=tripSum(tr),days=tripDays(tr),RM=rewardsMap(),rwv=s.tx.reduce((a,t)=>a+(RM[t.id]?.inr||0),0);
   let h=`<div class="sh"><h2>${esc(tr.name)}</h2><button class="x" aria-label="Close">×</button></div>
   <p class="hint" style="margin-top:-8px">${esc(tr.dest||'')}${tr.start?' · '+fdate(tr.start):''}${tr.end?' – '+fdate(tr.end):''}${tr.status==='archived'?' · <b>Archived</b>':tr.id===S.curTrip?' · <b style="color:var(--acc)">Current trip</b>':''}</p>
-  <div class="hero" style="margin:0 0 12px;border-radius:18px;padding:16px"><div class="k">Total trip cost</div><div class="big">${R(s.total)}</div><div class="row"><div><div class="k">Spends</div><div class="v">${R(s.base)}</div></div><div><div class="k">Forex charges</div><div class="v">${R(s.fees)}</div></div>${days?`<div><div class="k">Per day (${days})</div><div class="v">${R(s.total/days)}</div></div>`:''}</div>
+  <div class="hero" style="margin:0 0 12px;border-radius:18px;padding:16px"><div class="k">Total trip cost</div><div class="big">${R(s.total)}</div><div class="row"><div><div class="k">Spends</div><div class="v">${R(s.base)}</div></div><div><div class="k">Forex charges</div><div class="v">${R(s.fees)}</div></div><div><div class="k">Rewards ≈</div><div class="v">${R(rwv)}</div></div>${days?`<div><div class="k">Per day (${days})</div><div class="v">${R(s.total/days)}</div></div>`:''}</div>
   ${tr.budget?`<div class="vline" style="color:var(--lime)"><span>Budget ${R(tr.budget)}</span><div class="bar" style="background:rgba(255,255,255,.2)"><i style="width:${Math.min(100,s.total/tr.budget*100)}%;background:${s.total>tr.budget?'var(--coral)':'var(--lime)'}"></i></div><span>${s.total>tr.budget?'over':R(tr.budget-s.total)+' left'}</span></div>`:''}</div>
   <div class="two"><button class="btn" id="tAdd">Add expense</button><button class="btn ghost" id="tPaste">Paste many</button></div><button class="btn ghost w" id="tEdit" style="margin-top:10px;min-height:42px">Edit trip and cards</button>`;
   if(!s.tx.length)h+=`<div class="empty"><p>No expenses yet. Spends you add while this is the current trip are tagged automatically.</p></div>`;
@@ -896,7 +980,7 @@ async function checkUpdate(manual){
     if(newer&&manual)applyUpdate();return newer}catch(e){if(manual)toast('Offline. Try again when connected');return false}}
 async function applyUpdate(){try{if('caches' in window)for(const k of await caches.keys())await caches.delete(k);const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update()}catch(e){}location.replace(location.pathname+'?u='+Date.now())}
 $('#updBar').onclick=applyUpdate;
-render();fxLine();refreshFx(false);checkUpdate(false);
+migRewards();render();fxLine();refreshFx(false);checkUpdate(false);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate(false)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFx(false)});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update();document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update()})}).catch(()=>{});
