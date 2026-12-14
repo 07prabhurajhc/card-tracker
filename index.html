@@ -165,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-7';
+const APP_VER='2026.12.15-8';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -330,7 +330,7 @@ function vTxns(){
   const sum=list.reduce((a,t)=>a+tot(t),0);
   for(const id of [...txSel])if(!list.some(t=>t.id===id))txSel.delete(id);
   h+=`<div class="box" style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px"><span style="color:var(--mute)">${list.length} transaction${list.length===1?'':'s'} · <b style="font-family:var(--hd);color:var(--ink)">${R(sum)}</b></span><button class="btn ${selMode?'':'ghost'}" id="selTg" style="min-height:38px;padding:0 14px">${selMode?'Done':'Select'}</button></div>`;
-  if(selMode)h+=`<div class="box" style="position:sticky;top:calc(env(safe-area-inset-top) + 76px);z-index:4;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${txSel.size} selected</b><button class="btn ghost" id="selAll" style="min-height:38px;padding:0 12px">${txSel.size===list.length?'Clear':'Select all '+list.length}</button><button class="btn warn" id="selDel" style="min-height:38px;padding:0 12px" ${txSel.size?'':'disabled'}>Delete ${txSel.size||''}</button></div>`;
+  if(selMode)h+=`<div class="box" style="position:sticky;top:calc(env(safe-area-inset-top) + 76px);z-index:4;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">${txSel.size} selected</b><button class="btn ghost" id="selAll" style="min-height:38px;padding:0 12px">${txSel.size===list.length?'Clear':'Select all '+list.length}</button><button class="btn warn" id="selDel" style="min-height:38px;padding:0 12px" ${txSel.size?'':'disabled'}>Delete ${txSel.size||''}</button><div style="display:flex;gap:8px;width:100%"><input type="date" id="selDate" value="${today()}" style="flex:1;min-height:38px"><button class="btn" id="selDt" style="min-height:38px;padding:0 12px" ${txSel.size?'':'disabled'}>Change date</button></div></div>`;
   let d='';h+='<div class="box" style="margin-top:10px;padding:2px 14px">';
   for(const t of list){
     if(byDate&&t.date!==d){if(d)h+='</div><div class="box" style="margin-top:4px;padding:2px 14px">';d=t.date;h+=`<div class="day">${fdate(d)}</div>`}
@@ -526,6 +526,7 @@ function render(){
     const c=$('#tfClear');if(c)c.onclick=()=>{txF={card:'all',trip:'all',cat:'all',period:'all',q:'',sort:'new'};render()};
     const sg=$('#selTg');if(sg)sg.onclick=()=>{selMode=!selMode;txSel.clear();render()};
     const sa=$('#selAll');if(sa)sa.onclick=()=>{const ids=[...m.querySelectorAll('[data-tx]')].map(x=>x.dataset.tx);if(txSel.size===ids.length)txSel.clear();else ids.forEach(i=>txSel.add(i));render()};
+    const sdt=$('#selDt');if(sdt)sdt.onclick=()=>{const d=$('#selDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){toast('Pick a date');return}let n=0;S.txns.forEach(t=>{if(txSel.has(t.id)){t.date=d;n++}});txSel.clear();save();render();toast(n+' spend'+(n===1?'':'s')+' moved to '+fdate(d))};
     const sd=$('#selDel');if(sd)sd.onclick=()=>{if(!sd.dataset.sure){sd.dataset.sure=1;sd.textContent='Tap again to delete '+txSel.size;return}const n=txSel.size;S.txns=S.txns.filter(t=>!txSel.has(t.id));if(S.plan)S.plan.out.forEach(o=>o.pieces.forEach(p=>{if(p.txId&&!S.txns.some(t=>t.id===p.txId)){p.done=false;delete p.txId}}));txSel.clear();selMode=false;save();render();toast('Deleted '+n+' transaction'+(n===1?'':'s'))};}
   if(view==='plan'){const up=()=>{const a=num($('#pAmt').value),c=$('#pCur').value,r=rate(c);$('#pConv').innerHTML=a?(r?`<b>${R(a*r)}</b> <span style="color:var(--mute)">at ${r.toFixed(4)} INR per ${esc(c)}</span>`:'No rate for '+esc(c)):'<span style="color:var(--mute)">INR value shows here</span>'};$('#pAmt').oninput=up;$('#pCur').onchange=up;up();$('#pGo').onclick=makePlan;const pc=$('#pClear');if(pc)pc.onclick=()=>{S.plan=null;save();render()};const pa=$('#pAll');if(pa)pa.onchange=()=>{S.plan.all=pa.checked;save();render()}}
 }
