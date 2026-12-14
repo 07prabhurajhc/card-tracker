@@ -165,11 +165,11 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-5';
+const APP_VER='2026.12.15-6';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
-const DEF_VPT={tap:10.5,base:0.5,ms:10,msBase:100000,msN:20,cap:50000,start:'2026-10-01',end:'2027-01-31'};
+const DEF_VPT={model:2,tap:10,base:0.5,ms:10,msBase:100000,msN:20,cap:50000,start:'2026-10-01',end:'2027-01-31'};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -183,8 +183,10 @@ const fdate=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd
 
 let S=load();
 let view='cards',txF={card:'all',trip:'all',cat:'all',period:'all',q:'',sort:'new'},selMode=false,txSel=new Set(),txFilter='all',cardFilter='all',travelSeg='trips';
+/* v2: tap % is extra on top of base (10 + 0.5 = 10.5% on taps); old setting held the total */
+function migVpt(v){if(v.model!==2){if(num(v.tap)>=num(v.base)&&Math.abs(num(v.tap)-10.5)<1e-9)v.tap=10;v.model=2}return v}
 function blank(){return{cards:[],txns:[],trips:[],curTrip:'',plan:null,fx:{rates:{},ts:0,src:''},manual:{},lastCur:'AED',set:{sensitive:false,minTxn:100,mk:3.5,gst:18,vpt:{...DEF_VPT}}}}
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.cards){const b=blank();return{...b,...d,set:{...b.set,...d.set,vpt:{...DEF_VPT,...(d.set||{}).vpt}},fx:{...b.fx,...d.fx}}}}catch(e){}return blank()}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.cards){const b=blank();return{...b,...d,set:{...b.set,...d.set,vpt:migVpt({...DEF_VPT,...(d.set||{}).vpt,model:((d.set||{}).vpt||{}).model})},fx:{...b.fx,...d.fx}}}}catch(e){}return blank()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save on this device')}}
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2400)}
 
@@ -231,8 +233,11 @@ const monthStart=()=>today().slice(0,8)+'01';
 /* ---------- VPT engine ---------- */
 const V=()=>S.set.vpt;
 function vptTx(c){const v=V();return S.txns.filter(t=>t.cardId===c.id&&t.intl&&t.elig!==false&&(!v.start||t.date>=v.start)&&(!v.end||t.date<=v.end))}
-function reward(a,b,n){const v=V();let r=a*v.tap/100+b*v.base/100;if(n>=v.msN)r+=Math.min(a+b,v.msBase)*v.ms/100;return Math.min(r,v.cap)}
-function need(a,b,n){const v=V();if(reward(a,b,n)>=v.cap-0.5)return 0;let lo=0,hi=v.cap/(v.tap/100)+10;for(let i=0;i<60;i++){const m=(lo+hi)/2;reward(a+m,b,n)>=v.cap-0.5?hi=m:lo=m}return Math.ceil(hi)}
+/* a = tap spend, b = other eligible spend, n = eligible txns. Base % on all, tap % extra on taps, one-time bonus (ms% of msBase) once n>=msN AND spend>=msBase. Capped. */
+const bonusAmt=()=>num(V().msBase)*num(V().ms)/100;
+const msDone=(sp,n)=>n>=V().msN&&sp>=num(V().msBase)-0.005;
+function reward(a,b,n){const v=V();let r=(a+b)*num(v.base)/100+a*num(v.tap)/100;if(msDone(a+b,n))r+=bonusAmt();return Math.min(r,num(v.cap))}
+function need(a,b,n){const v=V();if(reward(a,b,n)>=v.cap-0.5)return 0;const tg=num(v.cap)-0.01;let lo=0,hi=num(v.cap)/Math.max(1e-4,(num(v.tap)+num(v.base))/100)+num(v.msBase)+10;for(let i=0;i<60;i++){const m=(lo+hi)/2;reward(a+m,b,n)>=tg?hi=m:lo=m}return Math.ceil(hi)}
 function stat(c){
   const v=V(),tx=vptTx(c);let a=0,b=0;const amt=t=>t.inr+(S.set.feeVpt?(t.fee||0):0);for(const t of tx)t.tap!==false?a+=amt(t):b+=amt(t);
   const n=tx.length,earned=reward(a,b,n),tapsLeft=Math.max(0,v.msN-n);
@@ -301,7 +306,7 @@ function vVpt(){
 }
 function nextStep(s,c){const v=V(),rt=c&&c.route||'auto';
   if(s.maxed)return '✓ Maxed out. Further spend earns nothing extra on this card.';
-  if(s.n>=v.msN)return `Taps done. Spend ${R(s.needMs)} more to max out.`;
+  if(s.n>=v.msN)return `${v.msN} transactions done. Spend ${R(s.needMs)} more (tapped) to max out.`;
   if(s.tapsSkip)return 'Spend already covers the cap; taps not needed.';
   if(rt==='taps')return `Route: ${s.tapsLeft} taps + ${R(s.needMs)} more.`;
   if(rt==='notaps')return `Route: ${R(s.needNo)} more, no tap target.`;
@@ -368,7 +373,7 @@ function planCard(c,X,cur,rt,prefer){
   const pieces=[];let acc=0;for(let i=0;i<k;i++){const f=i<k-1?(cur==='INR'?Math.floor(each):Math.round(each*100)/100):Math.round((unitF-acc)*100)/100;acc+=f;pieces.push({f,inr:f*r,done:false})}
   // pack into days by daily limit
   let day=0,dt=0;for(const p of pieces){if(dt+p.inr>D+0.5&&dt>0){day++;dt=0}p.day=day;dt+=p.inr}
-  const gain=reward(path==='taps'?s.a+use:s.a+use,s.b,path==='taps'?v.msN:s.n)-s.earned;
+  const gain=reward(s.a+use,s.b,s.n+k)-s.earned;
   return{use,k,path,pieces,gain,days:day+1,D};
 }
 function makePlan(){
@@ -419,7 +424,7 @@ function planHTML(P){
   <div class="kv" style="margin-bottom:12px"><div><small>Extra VPT reward</small><b>${R(gain)}</b></div><div><small>Transactions</small><b>${P.out.reduce((a,o)=>a+o.k,0)}</b></div></div>`;
   if(P.left>=1)h+=`<div class="warnbox">${R(P.left)} (${esc(F(P.left/P.rate,P.cur))}) is beyond what ${P.card==='auto'?'your Visa cards':'this card'} can still earn on. Put it on another card${P.card==='auto'?'':' or pick "Best mix"'}. Best cards for it are below the split.</div>`;
   P.out.forEach((o,oi)=>{const c=card(o.cardId);if(!c)return;const s=stat(c);
-    const why=o.path==='taps'?`${s.tapsLeft} more taps unlock the ${V().ms}% milestone`:o.path==='notaps'?(s.tapsLeft&&s.n<V().msN?'Big enough to max the card without the tap target':'Fills toward the cap'):'Taps done; fills to the cap';
+    const why=o.path==='taps'?`${s.tapsLeft} more transactions unlock the ${L(bonusAmt())} bonus`:o.path==='notaps'?(s.tapsLeft&&s.n<V().msN?'Big enough to max the card without the tap target':'Fills toward the cap'):'Taps done; fills to the cap';
     h+=`<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><div style="flex:1"><b>${esc(c.nick)}</b><div style="font-size:13px;color:var(--mute)">${R(o.use)} in ${o.k} txn${o.k>1?'s':''} over ${o.days} day${o.days>1?'s':''} · +${R(o.gain)}</div></div></div><p class="hint" style="margin:8px 0 0">${esc(why)}. Daily limit ${o.D===Infinity?'not set':R(o.D)}.</p>`;
     let d=-1;o.pieces.forEach((p,pi)=>{if(p.day!==d){d=p.day;h+=`<div class="pday">Day ${d+1} · ${fdate(addDays(P.date,d))}</div>`}
       h+=`<div class="piece ${p.done?'done':''}"><span class="n">${pi+1}</span><span class="amt"><b>${esc(F(p.f,P.cur))}</b>${P.cur!=='INR'?'<small>'+R(p.inr)+'</small>':''}</span><button data-pc="${oi}:${pi}">${p.done?'Logged':'Log it'}</button></div>`});
@@ -491,14 +496,14 @@ function cardDetail(id){
   if(ads.length)h+=`<p class="hint" style="margin:6px 0 0">Add-ons: ${ads.map(a=>esc(a.nick)).join(', ')}</p>`;
   if(live(c))h+=`<p class="hint" style="margin:14px 0 6px">Use this card for</p><div class="seg" style="margin-bottom:0">${Object.entries(USE).map(([k,l])=>`<button data-use="${k}" class="${usage(c)===k?'on':''}">${l}</button>`).join('')}</div>${usage(c)!=='current'&&c.network==='Visa'?'<p class="hint" style="margin:6px 0 0">Left out of current Power Travel totals and smart split.</p>':''}`;
   if(isVpt(c)){const s=stat(c);
-    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="font-size:14px"><b>${s.n} of ${v.msN} transactions</b><br><span style="color:var(--mute);font-size:13px">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
+    h+=`<div class="sec"><h2>Power Travel</h2><span>${R(s.earned)} of ${R(v.cap)}</span></div><div class="box"><div style="font-size:14px"><b>${Math.min(s.n,v.msN)} of ${v.msN} transactions</b><br><span style="color:var(--mute);font-size:13px">Tap a box to add, or a ticked box to edit or delete</span></div>${dots(c,s)}
     <div class="bar"><i class="${s.maxed?'done':''}" style="width:${Math.min(100,s.earned/v.cap*100)}%"></i></div>
-    <div class="kv" style="margin-top:12px"><div><small>Eligible spend</small><b>${R(s.spend)}</b></div><div><small>Milestone</small><b>${s.n>=v.msN?'Unlocked':s.tapsSkip?'Not needed':s.tapsLeft+' to go'}</b></div></div>`;
+    <div class="kv" style="margin-top:12px"><div><small>Eligible spend</small><b>${R(s.spend)}</b></div><div><small>${L(bonusAmt())} bonus</small><b>${msDone(s.spend,s.n)?'Unlocked':s.tapsSkip?'Not needed':s.n>=v.msN?'At '+L(v.msBase)+' spend':s.tapsLeft+' txns to go'}</b></div></div>`;
     if(s.maxed)h+=`<div class="path best"><b>Maxed out</b><p>This card has earned the full ${R(v.cap)}. Move travel spend to another card.</p></div>`;
-    else if(s.n>=v.msN||s.tapsSkip)h+=`<div class="path best"><b>Spend ${R(s.needMs)} more</b><p>${s.tapsSkip?'Your spend covers the cap without the milestone.':'Milestone unlocked.'} That reaches the cap.</p></div>`;
+    else if(s.n>=v.msN||s.tapsSkip)h+=`<div class="path best"><b>Spend ${R(s.needMs)} more</b><p>${s.tapsSkip?'Your spend covers the cap without the bonus.':msDone(s.spend,s.n)?'Bonus unlocked.':v.msN+' transactions done; the '+L(bonusAmt())+' bonus comes when spend reaches '+L(v.msBase)+'.'} Tapped, that reaches the cap.</p></div>`;
     else{const rt=c.route||'auto';
       h+=`<p class="hint" style="margin:14px 0 0">Pick the route for this card. Split follows it.</p>
-      <button class="path ${rt==='taps'?'best':''}" data-route="taps" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='taps'?'✓ ':''}${s.tapsLeft} taps + ${R(s.needMs)} more</b><p>Total about ${L(need(0,0,v.msN))} with ${v.msN} taps. Unlocks the ${v.ms}% milestone on the first ${L(v.msBase)}.</p></button>
+      <button class="path ${rt==='taps'?'best':''}" data-route="taps" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='taps'?'✓ ':''}${s.tapsLeft} taps + ${R(s.needMs)} more</b><p>Total about ${L(need(0,0,v.msN))} with ${v.msN} taps. Adds the one-time ${L(bonusAmt())} bonus (needs ${L(v.msBase)} spend).</p></button>
       <button class="path ${rt==='notaps'?'best':''}" data-route="notaps" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='notaps'?'✓ ':''}${R(s.needNo)} more, no tap target</b><p>Total about ${L(need(0,0,0))} in as few transactions as your daily limit allows.</p></button>
       <button class="path ${rt==='auto'?'best':''}" data-route="auto" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='auto'?'✓ ':''}Let the app decide</b><p>Split picks whichever earns more for the amount you enter.</p></button>`}
     h+='</div>';
@@ -833,8 +838,9 @@ function settings(){
   ${shown.map(c=>`<div class="rateRow"><b>${c}</b><span style="color:var(--mute)">${S.fx.rates[c]?'₹'+S.fx.rates[c].toFixed(4):'—'}</span><input data-man="${c}" inputmode="decimal" placeholder="Override" value="${esc(S.manual[c]||'')}"></div>`).join('')}
   <button class="btn ghost w" id="sFx" style="margin-top:10px">Refresh rates now</button>
   <div class="sec"><h2>Power Travel rules</h2></div>
-  <div class="three"><label class="f"><span>Tap rate %</span><input id="vTap" inputmode="decimal" value="${v.tap}"></label><label class="f"><span>Base rate %</span><input id="vBase" inputmode="decimal" value="${v.base}"></label><label class="f"><span>Cap ₹</span><input id="vCap" inputmode="numeric" value="${v.cap}"></label></div>
-  <div class="three"><label class="f"><span>Milestone taps</span><input id="vN" inputmode="numeric" value="${v.msN}"></label><label class="f"><span>Milestone %</span><input id="vMs" inputmode="decimal" value="${v.ms}"></label><label class="f"><span>On first ₹</span><input id="vMb" inputmode="numeric" value="${v.msBase}"></label></div>
+  <p class="hint">Taps earn base + extra (${num(v.base)+num(v.tap)}%), other eligible spends earn the base. The one-time ${L(bonusAmt())} bonus comes once a card has ${v.msN} eligible transactions and ${L(v.msBase)} spend. To hit the ${L(v.cap)} cap, all tapped: about ${L(need(0,0,v.msN))} with ${v.msN}+ transactions, or ${L(need(0,0,0))} with fewer.</p>
+  <div class="three"><label class="f"><span>Tap to Pay extra %</span><input id="vTap" inputmode="decimal" value="${v.tap}"></label><label class="f"><span>Base % (all)</span><input id="vBase" inputmode="decimal" value="${v.base}"></label><label class="f"><span>Cap ₹</span><input id="vCap" inputmode="numeric" value="${v.cap}"></label></div>
+  <div class="three"><label class="f"><span>Bonus after txns</span><input id="vN" inputmode="numeric" value="${v.msN}"></label><label class="f"><span>Bonus %</span><input id="vMs" inputmode="decimal" value="${v.ms}"></label><label class="f"><span>of spend ₹</span><input id="vMb" inputmode="numeric" value="${v.msBase}"></label></div>
   <div class="two"><label class="f"><span>Campaign start</span><input type="date" id="vS" value="${esc(v.start)}"></label><label class="f"><span>Campaign end</span><input type="date" id="vE" value="${esc(v.end)}"></label></div>
   <div class="sw"><span>Count forex charges toward Power Travel<small>Off: rewards on the spend amount only. Visa's terms pay on the transaction amount, and banks usually post markup + GST as a separate charge that doesn't earn.</small></span><input type="checkbox" class="tg" id="vFee" ${S.set.feeVpt?'checked':''}></div>
   <label class="f"><span>Smallest split transaction (₹)</span><input id="vMin" inputmode="numeric" value="${S.set.minTxn}"></label>
@@ -866,7 +872,7 @@ function settings(){
       rws.filter(i=>card(i.dataset.rw)?.kind==='addon'&&i.value!==i.defaultValue).forEach(i=>{card(i.dataset.rw).rw=val(i)});
       const n=recalcFees();
       save();render();toast('Charges saved'+(n?', '+n+' expense'+(n===1?'':'s')+' updated':''))};
-    q('#sV').onclick=()=>{Object.assign(S.set.vpt,{tap:num(q('#vTap').value),base:num(q('#vBase').value),cap:num(q('#vCap').value),msN:Math.max(1,Math.round(num(q('#vN').value))),ms:num(q('#vMs').value),msBase:num(q('#vMb').value),start:q('#vS').value,end:q('#vE').value});S.set.minTxn=num(q('#vMin').value)||1;S.set.feeVpt=q('#vFee').checked;save();render();toast('Rules saved')};
+    q('#sV').onclick=()=>{Object.assign(S.set.vpt,{model:2,tap:num(q('#vTap').value),base:num(q('#vBase').value),cap:num(q('#vCap').value),msN:Math.max(1,Math.round(num(q('#vN').value))),ms:num(q('#vMs').value),msBase:num(q('#vMb').value),start:q('#vS').value,end:q('#vE').value});S.set.minTxn=num(q('#vMin').value)||1;S.set.feeVpt=q('#vFee').checked;save();render();toast('Rules saved')};
     q('#sSens').onchange=e=>{if(e.target.checked){S.set.sensitive=true;save();toast('Full number and CVV fields on')}else{const has=S.cards.some(c=>c.number||c.cvv);if(has&&!e.target.dataset.sure){e.target.checked=true;e.target.dataset.sure=1;toast('Toggle again to erase stored numbers and CVVs');return}S.cards.forEach(c=>{delete c.number;delete c.cvv});S.set.sensitive=false;save();toast('Full numbers and CVVs erased')}};
     const dump=()=>JSON.stringify({...S,plan:null},null,1);
     q('#sExp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='card-tracker-'+today()+'.json';a.click();toast('Backup saved')};
