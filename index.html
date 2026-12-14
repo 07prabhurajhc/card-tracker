@@ -165,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-8';
+const APP_VER='2026.12.15-9';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -354,7 +354,7 @@ function vPlan(){
 }
 
 /* ---------- split planner ---------- */
-function planCard(c,X,cur,rt,prefer){
+function planCard(c,X,cur,rt,prefer,date){
   const v=V(),s=stat(c),D=num(c.daily)||num(c.limit)||Infinity,minT=S.set.minTxn||1;
   if(s.maxed)return{use:0,k:0,note:'Already maxed'};
   let use,k,path;
@@ -372,9 +372,11 @@ function planCard(c,X,cur,rt,prefer){
   const each=Math.floor(unitF/k*100)/100;
   const pieces=[];let acc=0;for(let i=0;i<k;i++){const f=i<k-1?(cur==='INR'?Math.floor(each):Math.round(each*100)/100):Math.round((unitF-acc)*100)/100;acc+=f;pieces.push({f,inr:f*r,done:false})}
   // pack into days by daily limit
-  let day=0,dt=0;for(const p of pieces){if(dt+p.inr>D+0.5&&dt>0){day++;dt=0}p.day=day;dt+=p.inr}
+  // spend already logged on this card on the start date uses up day 1's limit
+  const used0=date?S.txns.filter(t=>t.cardId===c.id&&t.date===date).reduce((a,t)=>a+t.inr,0):0;
+  let day=0,dt=used0;for(const p of pieces){if(dt+p.inr>D+0.5&&dt>0){day++;dt=0}p.day=day;dt+=p.inr}
   const gain=reward(s.a+use,s.b,s.n+k)-s.earned;
-  return{use,k,path,pieces,gain,days:day+1,D};
+  return{use,k,path,pieces,gain,days:day+1,D,used0};
 }
 function makePlan(){
   const amt=num($('#pAmt').value),cur=$('#pCur').value,sel=$('#pCard').value,route=$('#pRoute').value,date=$('#pDate').value||today();
@@ -382,7 +384,7 @@ function makePlan(){
   const r=rate(cur);if(!r){toast('No rate for '+cur+'. Add one in Settings');return}
   let X=amt*r;const out=[];
   const ctc=curTrip()?.cards||[];const list=sel==='auto'?S.cards.filter(isVpt).filter(c=>!ctc.length||ctc.includes(c.id)).filter(c=>!stat(c).maxed).sort((a,b)=>{const sa=stat(a),sb=stat(b);return (sa.tapsLeft===0?0:1)-(sb.tapsLeft===0?0:1)||sa.needMs-sb.needMs}):[card(sel)].filter(Boolean);
-  for(const c of list){if(X<1)break;const room=limLeft(c,out);if(room<1)continue;const p=planCard(c,Math.min(X,room),cur,route==='card'?(c.route||'auto'):route,sel==='auto'?'less':'fewer');if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
+  for(const c of list){if(X<1)break;const p=planCard(c,X,cur,route==='card'?(c.route||'auto'):route,sel==='auto'?'less':'fewer',date);if(p.use>0){out.push({cardId:c.id,...p});X-=p.use}}
   S.plan={amt,cur,card:sel,route,date,rate:r,total:amt*r,left:Math.max(0,X),out};save();render();
   setTimeout(()=>document.querySelector('.plan')?.scrollIntoView({behavior:'smooth'}),50);
 }
@@ -504,9 +506,11 @@ function planHTML(P){
   let h=`<div class="plan"><div class="sec"><h2>Your split</h2><span>${esc(F(P.amt,P.cur))} ≈ ${R(P.total)}</span></div>
   <div class="kv" style="margin-bottom:12px"><div><small>Extra VPT reward</small><b>${R(gain)}</b></div><div><small>Transactions</small><b>${P.out.reduce((a,o)=>a+o.k,0)}</b></div></div>`;
   if(P.left>=1)h+=`<div class="warnbox">${R(P.left)} (${esc(F(P.left/P.rate,P.cur))}) is beyond what ${P.card==='auto'?'your Visa cards':'this card'} can still earn on. Put it on another card${P.card==='auto'?'':' or pick "Best mix"'}. Best cards for it are below the split.</div>`;
+  const famSeen=new Set();
   P.out.forEach((o,oi)=>{const c=card(o.cardId);if(!c)return;const s=stat(c);
+    let limNote='';const fk=famKey(c);if(!famSeen.has(fk)&&limOf(c)){famSeen.add(fk);const free=limLeft(c,[]),planned=P.out.filter(x=>card(x.cardId)&&famKey(card(x.cardId))===fk).reduce((a,x)=>a+x.use,0);if(planned>free+0.5)limNote=` <b style="color:var(--coral)">Check credit limit:</b> this split puts ${R(planned)} on ${c.kind==='addon'?esc(card(c.primaryId)?.nick||'this card')+' and its add-ons':'this card and its add-ons'}, and your logged spends leave about ${R(free)} of the ${L(limOf(c))} limit.`}
     const why=o.path==='taps'?`${s.tapsLeft} more transactions unlock the ${L(bonusAmt())} bonus`:o.path==='notaps'?(s.tapsLeft&&s.n<V().msN?'Big enough to max the card without the tap target':'Fills toward the cap'):'Taps done; fills to the cap';
-    h+=`<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><div style="flex:1"><b>${esc(c.nick)}</b><div style="font-size:13px;color:var(--mute)">${R(o.use)} in ${o.k} txn${o.k>1?'s':''} over ${o.days} day${o.days>1?'s':''} · +${R(o.gain)}</div></div></div><p class="hint" style="margin:8px 0 0">${esc(why)}. Daily limit ${o.D===Infinity?'not set':R(o.D)}.</p>`;
+    h+=`<div class="box pcard"><div style="display:flex;gap:12px;align-items:center"><span class="chip" style="background:${esc(c.color)}"></span><div style="flex:1"><b>${esc(c.nick)}</b><div style="font-size:13px;color:var(--mute)">${R(o.use)} in ${o.k} txn${o.k>1?'s':''} over ${o.days} day${o.days>1?'s':''} · +${R(o.gain)}</div></div></div><p class="hint" style="margin:8px 0 0">${esc(why)}. Daily limit ${o.D===Infinity?'not set':R(o.D)}${o.used0>=1?`, ${R(o.used0)} already spent on ${fdate(P.date)}`:''}.${limNote}</p>`;
     let d=-1;o.pieces.forEach((p,pi)=>{if(p.day!==d){d=p.day;h+=`<div class="pday">Day ${d+1} · ${fdate(addDays(P.date,d))}</div>`}
       h+=`<div class="piece ${p.done?'done':''}"><span class="n">${pi+1}</span><span class="amt"><b>${esc(F(p.f,P.cur))}</b>${P.cur!=='INR'?'<small>'+R(p.inr)+'</small>':''}</span><button data-pc="${oi}:${pi}">${p.done?'Logged':'Log it'}</button></div>`});
     h+='</div>'});
