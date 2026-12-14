@@ -45,6 +45,7 @@ input[type=checkbox]{accent-color:var(--acc)}
 .cc .nk{font:700 21px var(--hd)}
 .cc .num{font:500 17px ui-monospace,Menlo,monospace;letter-spacing:2px}
 .cc .b{display:flex;justify-content:space-between;align-items:flex-end;font-size:12px;gap:8px}
+.cc.off{filter:grayscale(.85);opacity:.75}
 .cc .net{font:700 16px var(--hd);font-style:italic}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.2)}
 .addons{margin:8px 0 0 18px;border-left:2px solid var(--line);padding-left:12px;display:grid;gap:8px}
@@ -202,9 +203,11 @@ function rate(c){if(c==='INR')return 1;return num(S.manual[c])||S.fx.rates[c]||n
 
 /* ---------- cards ---------- */
 const card=id=>S.cards.find(c=>c.id===id);
-const primaries=()=>S.cards.filter(c=>c.kind!=='addon');
-const addonsOf=id=>S.cards.filter(c=>c.kind==='addon'&&c.primaryId===id);
-const isVpt=c=>c&&c.network==='Visa'&&c.vpt!==false;
+const live=c=>c&&c.status!=='blocked';
+const liveCards=()=>S.cards.filter(live);
+const primaries=()=>S.cards.filter(c=>c.kind!=='addon'&&live(c));
+const addonsOf=id=>S.cards.filter(c=>c.kind==='addon'&&c.primaryId===id&&live(c));
+const isVpt=c=>c&&live(c)&&c.network==='Visa'&&c.vpt!==false;
 const masked=c=>'•••• '+(c.last4||'····');
 function spendOf(id,from){return S.txns.filter(t=>t.cardId===id&&(!from||t.date>=from)).reduce((a,t)=>a+t.inr,0)}
 const monthStart=()=>today().slice(0,8)+'01';
@@ -225,8 +228,8 @@ function stat(c){
 const svgTick='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
 function ccHTML(c,big){
   const p=c.kind==='addon'?card(c.primaryId):null;
-  return `<button class="cc" data-card="${esc(c.id)}" style="background:${esc(c.color||COLORS[0])}">
-   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${c.ctype==='Debit'?'Debit':c.kind==='addon'?'Add-on':'Primary'}${c.network==='Visa'&&c.vpt===false?' · past trip':''}</span></div>
+  return `<button class="cc ${live(c)?'':'off'}" data-card="${esc(c.id)}" style="background:${esc(c.color||COLORS[0])}">
+   <div class="t"><span>${esc(c.bank||'Bank')}</span><span class="tag">${!live(c)?'Blocked':c.ctype==='Debit'?'Debit':c.kind==='addon'?'Add-on':'Primary'}${c.network==='Visa'&&c.vpt===false?' · past trip':''}</span></div>
    <div><div class="nk">${esc(c.nick||'Card')}</div><div class="num" id="${big?'bignum':''}">${esc(masked(c))}</div></div>
    <div class="b"><span>${esc(c.holder||'')}${p?' · on '+esc(p.nick):''}<br>${c.expiry?'Exp '+esc(c.expiry):''}</span><span class="net">${esc(c.network||'')}</span></div></button>`;
 }
@@ -243,14 +246,15 @@ function vCards(){
   let h=`<div class="hero"><div class="k">Spent this month</div><div class="big">${R(total)}</div><div class="row"><div><div class="k">International</div><div class="v">${R(intl)}</div></div><div><div class="k">VPT earned</div><div class="v">${R(vp)}</div></div><div><div class="k">Cards</div><div class="v">${S.cards.length}</div></div></div></div>`;
   if(!S.cards.length)return h+`<div class="empty"><h3>Add your first card</h3><p>Primary cards first, then add-ons tagged to them, so they group together.</p><button class="btn" id="addCard">Add a card</button></div>`;
   h+=`<div class="sec"><h2>Your cards</h2><button class="btn ghost" id="addCard" style="min-height:40px">+ Card</button></div><div class="cardsGrid">`;
-  const FL={all:'All',credit:'Credit',debit:'Debit',trip:'Current trip',past:'Past trip'};
-  const okK=(c,f)=>f==='all'||(f==='credit'&&c.ctype!=='Debit')||(f==='debit'&&c.ctype==='Debit')||(f==='trip'&&isVpt(c))||(f==='past'&&c.network==='Visa'&&c.vpt===false);
+  const FL={all:'All',credit:'Credit',debit:'Debit',trip:'Current trip',past:'Past trip',blocked:'Blocked'};
+  const okK=(c,f)=>f==='blocked'?!live(c):!live(c)?false:f==='all'||(f==='credit'&&c.ctype!=='Debit')||(f==='debit'&&c.ctype==='Debit')||(f==='trip'&&isVpt(c))||(f==='past'&&c.network==='Visa'&&c.vpt===false);
   const ok=c=>okK(c,cardFilter);
   h=h.replace('<div class="cardsGrid">','<div class="filters" style="margin-top:-2px">'+Object.entries(FL).map(([k,l])=>`<button data-cf="${k}" class="${cardFilter===k?'on':''}">${l} <span class="pill" style="margin:0">${S.cards.filter(c=>okK(c,k)).length}</span></button>`).join('')+'</div><div class="cardsGrid">');
-  const orphans=S.cards.filter(c=>c.kind==='addon'&&!card(c.primaryId));
+  const orphans=S.cards.filter(c=>c.kind==='addon'&&live(c)&&!live(card(c.primaryId)));
   let shown=0;
-  for(const p of [...primaries(),...orphans]){
-    const ads=(p.kind==='addon'?[]:addonsOf(p.id)).filter(ok);
+  const roots=cardFilter==='blocked'?S.cards.filter(c=>!live(c)):[...primaries(),...orphans];
+  for(const p of roots){
+    const ads=(p.kind==='addon'||!live(p)?[]:addonsOf(p.id)).filter(ok);
     if(!ok(p)&&!ads.length)continue;shown++;
     const grpSpend=[p,...ads].reduce((a,c)=>a+spendOf(c.id,ms),0);
     h+=`<div class="grp">${ccHTML(p)}<div class="box" style="margin-top:8px;padding:10px 12px"><div style="display:flex;justify-content:space-between;font-size:13px;color:var(--mute)"><span>${ads.length?'Group spend this month':'This month'}</span><b style="color:var(--ink)">${R(grpSpend)}${p.limit?' <span style="color:var(--mute);font-weight:400">of '+L(p.limit)+'</span>':''}</b></div>${vptMini(p)}</div>`;
@@ -258,6 +262,7 @@ function vCards(){
     h+='</div>';
   }
   if(!shown)h+='<div class="empty"><p>No cards match this filter.</p></div>';
+  const nb=S.cards.filter(c=>!live(c)).length;if(nb&&cardFilter!=='blocked')h+=`<p class="hint" style="grid-column:1/-1;margin-top:6px">${nb} blocked or replaced card${nb>1?'s are':' is'} kept with their history under the Blocked filter.</p>`;
   return h+'</div>';
 }
 function vVpt(){
@@ -398,6 +403,9 @@ function cardDetail(id){
   const c=card(id);if(!c)return;const v=V(),ms=monthStart();
   const ads=c.kind==='addon'?[]:addonsOf(c.id),p=c.kind==='addon'?card(c.primaryId):null;
   let h=`<div class="sh"><h2>${esc(c.nick)}</h2><button class="x" aria-label="Close">×</button></div>${ccHTML(c,true)}`;
+  const nw=card(c.replacedBy),old=card(c.replaces);
+  if(!live(c))h+=`<div class="warnbox" style="margin-top:12px">Blocked${c.blockedOn?' on '+fdate(c.blockedOn):''}.${nw?` Replaced by <b>${esc(nw.nick)} ${esc(masked(nw))}</b>.`:''} Its spends and trips are kept.${nw?'<br><button class="btn ghost" data-go="'+esc(nw.id)+'" style="min-height:38px;margin-top:8px">Open new card</button>':''}</div>`;
+  else if(old)h+=`<p class="hint" style="margin:12px 0 0">Replaces <button class="reveal" style="background:var(--bg);color:var(--acc)" data-go="${esc(old.id)}">${esc(old.nick)} ${esc(masked(old))}</button></p>`;
   if(c.number||c.cvv)h+=`<div style="display:flex;gap:8px;margin:10px 0"><button class="btn ghost" id="rev" style="flex:1;min-height:40px">Show number</button>${c.number?'<button class="btn ghost" id="cpy" style="flex:1;min-height:40px">Copy number</button>':''}</div>`;
   h+=`<div class="kv" style="margin-top:12px"><div><small>This month</small><b>${R(spendOf(c.id,ms))}</b></div><div><small>${p?'Shares limit of':'Credit limit'}</small><b>${p?esc(p.nick):c.limit?R(c.limit):'—'}</b></div><div><small>Daily limit</small><b>${c.daily?R(c.daily):'—'}</b></div><div><small>Forex markup</small><b>${c.markup?esc(c.markup)+'%':'—'}</b></div></div>`;
   if(c.email)h+=`<p class="hint" style="margin:10px 0 0">VPT email: <b style="color:var(--ink)">${esc(c.email)}</b></p>`;
@@ -415,11 +423,15 @@ function cardDetail(id){
   }
   const tx=S.txns.filter(t=>t.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
   if(tx.length)h+=`<div class="sec"><h2>Recent</h2></div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${fdate(t.date)}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>`;
-  h+=`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div>`;
+  h+=(live(c)?`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div><div class="two" style="margin-top:10px"><button class="btn ghost" id="repl">Replace card</button><button class="btn warn" id="blk">Block card</button></div>`:`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn ghost" id="unblk">Unblock</button></div>`)+``;
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
+    s.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>cardDetail(b.dataset.go));
+    const rp=s.querySelector('#repl');if(rp)rp.onclick=()=>replaceForm(c.id);
+    const bk=s.querySelector('#blk');if(bk)bk.onclick=()=>{if(bk.dataset.sure){c.status='blocked';c.blockedOn=today();save();render();cardDetail(c.id);toast('Blocked. History kept')}else{bk.dataset.sure=1;bk.textContent='Tap again to block'}};
+    const ub=s.querySelector('#unblk');if(ub)ub.onclick=()=>{delete c.status;delete c.blockedOn;save();render();cardDetail(c.id);toast('Card active again')};
     const tt=s.querySelector('#tripTg');if(tt)tt.onclick=()=>{c.vpt=!(c.vpt!==false);save();render();cardDetail(c.id);toast(c.vpt?'Added to current trip':'Marked as past trip')};
-    s.querySelector('#addTx').onclick=()=>txForm(null,c.id);
+    const at=s.querySelector('#addTx');if(at)at.onclick=()=>txForm(null,c.id);
     s.querySelectorAll('[data-quick]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(null,c.id)});
     s.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     const rv=s.querySelector('#rev');if(rv)rv.onclick=()=>{const n=s.querySelector('#bignum');const show=rv.textContent==='Show number';n.textContent=show?(c.number?c.number.replace(/(.{4})/g,'$1 ').trim():masked(c))+(c.cvv?'  CVV '+c.cvv:''):masked(c);rv.textContent=show?'Hide':'Show number';if(show)setTimeout(()=>{if(rv.textContent==='Hide')rv.click()},15000)};
@@ -468,6 +480,35 @@ function cardForm(id){
     const d=q('#del');if(d)d.onclick=()=>{if(d.dataset.sure){const ads=addonsOf(id);S.cards=S.cards.filter(x=>x.id!==id);ads.forEach(a=>a.primaryId='');S.txns=S.txns.filter(t=>t.cardId!==id);save();closeSheet();render();toast('Card deleted')}else{d.dataset.sure=1;d.textContent='Tap again to delete card and its transactions'}};
   });
 }
+function replaceForm(id){
+  const o=card(id);if(!o)return;const sens=S.set.sensitive;
+  const ads=o.kind==='addon'?[]:addonsOf(o.id);
+  const h=`<div class="sh"><h2>Replace card</h2><button class="x" aria-label="Close">×</button></div>
+  <p class="hint">${esc(o.nick)} ${esc(masked(o))} will be marked as blocked and kept with all its spends and trips. The new card copies its bank, limits, email and settings.</p>
+  ${sens?`<label class="f"><span>New card number</span><input id="nNum" inputmode="numeric" autocomplete="off"></label><div class="two"><label class="f"><span>Expiry (MM/YY)</span><input id="nExp" inputmode="numeric" placeholder="08/31"></label><label class="f"><span>CVV</span><input id="nCvv" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label></div>`
+  :`<div class="two"><label class="f"><span>New last 4 digits</span><input id="nL4" inputmode="numeric" maxlength="4"></label><label class="f"><span>Expiry (MM/YY)</span><input id="nExp" inputmode="numeric" placeholder="08/31"></label></div>`}
+  <label class="f"><span>Nickname</span><input id="nNick" value="${esc(o.nick)}"></label>
+  ${ads.length?`<div class="sw"><span>Move add-ons to the new card<small>${ads.map(a=>esc(a.nick)).join(', ')}</small></span><input type="checkbox" class="tg" id="nAds" checked></div>`:''}
+  <div class="sw"><span>Swap it in active trips<small>Past and archived trips keep the old card</small></span><input type="checkbox" class="tg" id="nTrips" checked></div>
+  <button class="btn w" id="nGo">Replace card</button>`;
+  openSheet(h,s=>{const q=x=>s.querySelector(x);
+    q('#nExp').oninput=e=>{let v=e.target.value.replace(/\D/g,'').slice(0,4);if(v.length>2)v=v.slice(0,2)+'/'+v.slice(2);e.target.value=v};
+    q('#nGo').onclick=()=>{
+      const n={...o,id:uid(),nick:q('#nNick').value.trim()||o.nick,expiry:q('#nExp').value.trim(),replaces:o.id};
+      delete n.status;delete n.blockedOn;delete n.replacedBy;delete n.number;delete n.cvv;
+      if(sens){const num_=q('#nNum').value.replace(/\D/g,'');if(num_.length<12||!luhn(num_)){toast('That card number looks wrong');return}n.number=num_;n.last4=num_.slice(-4);n.cvv=q('#nCvv').value.replace(/\D/g,'')}
+      else{n.last4=q('#nL4').value.replace(/\D/g,'');if(n.last4.length!==4){toast('Enter the new last 4 digits');return}}
+      if(n.expiry&&!/^(0[1-9]|1[0-2])\/\d{2}$/.test(n.expiry)){toast('Expiry should be MM/YY');return}
+      S.cards.splice(S.cards.indexOf(o)+1,0,n);
+      Object.assign(o,{status:'blocked',blockedOn:today(),replacedBy:n.id});
+      if(q('#nAds')?.checked)ads.forEach(a=>a.primaryId=n.id);
+      if(q('#nTrips').checked)(S.trips||[]).forEach(t=>{if(t.status!=='archived'&&t.cards&&t.cards.includes(o.id))t.cards=t.cards.map(x=>x===o.id?n.id:x)});
+      if(S.lastCard===o.id)S.lastCard=n.id;
+      save();closeSheet();render();setTimeout(()=>cardDetail(n.id),320);toast('Card replaced. Old card kept under Blocked');
+    };
+  });
+}
+
 function luhn(n){let s=0,alt=false;for(let i=n.length-1;i>=0;i--){let d=+n[i];if(alt){d*=2;if(d>9)d-=9}s+=d;alt=!alt}return s%10===0}
 
 /* ---------- trips ---------- */
@@ -500,7 +541,7 @@ function vTrips(){
 function tripForm(id){
   const tr=id?{...trip(id),cards:[...(trip(id).cards||[])]}:{status:'active',cards:[],start:today()};
   const isCur=id?S.curTrip===id:true;
-  const groups=[...primaries(),...S.cards.filter(c=>c.kind==='addon'&&!card(c.primaryId))];
+  const groups=[...primaries(),...S.cards.filter(c=>c.kind==='addon'&&live(c)&&!live(card(c.primaryId))),...S.cards.filter(c=>!live(c)&&tr.cards.includes(c.id))];
   const opt=c=>`<label class="sw" style="padding:6px 0;margin:0;cursor:pointer"><span style="display:flex;gap:10px;align-items:center"><span class="chip" style="background:${esc(c.color)};width:30px;height:20px"></span><span>${esc(c.nick)}<small>${esc(c.network)} · ${esc(masked(c))}${c.ctype==='Debit'?' · Debit':''}</small></span></span><input type="checkbox" class="tg" data-tc="${esc(c.id)}" ${tr.cards.includes(c.id)?'checked':''}></label>`;
   const h=`<div class="sh"><h2>${id?'Edit trip':'New trip'}</h2><button class="x" aria-label="Close">×</button></div>
   <label class="f"><span>Trip name</span><input id="rName" value="${esc(tr.name||'')}" placeholder="Dubai, Dec 2026"></label>
@@ -562,13 +603,15 @@ function txForm(id,cardId,tripId){
   if(!S.cards.length){toast('Add a card first');return cardForm()}
   const ct=curTrip();
   const t=id?{...S.txns.find(x=>x.id===id)}:{cardId:cardId||S.lastCard||S.cards[0].id,cur:S.lastCur||'AED',date:today(),tap:true,elig:true,tripId:tripId||(ct?ct.id:''),cat:'Shopping'};
-  if(!card(t.cardId)&&!PAYS[t.cardId])t.cardId=S.cards[0].id;
+  if(!card(t.cardId)&&!PAYS[t.cardId])t.cardId=(liveCards()[0]||S.cards[0]).id;
+  if(!id&&card(t.cardId)&&!live(card(t.cardId)))t.cardId=card(t.cardId).replacedBy&&card(card(t.cardId).replacedBy)?card(t.cardId).replacedBy:(liveCards()[0]||S.cards[0]).id;
+  const usable=c=>live(c)||c.id===t.cardId;
   const tr=trip(t.tripId);
-  const tripCards=tr&&tr.cards&&tr.cards.length?tr.cards.map(card).filter(Boolean):[];
-  const others=S.cards.filter(c=>!tripCards.includes(c));
+  const tripCards=tr&&tr.cards&&tr.cards.length?tr.cards.map(card).filter(c=>c&&usable(c)):[];
+  const others=S.cards.filter(c=>usable(c)&&!tripCards.includes(c));
   const o=c=>`<option value="${esc(c.id)}" ${c.id===t.cardId?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`;
   const h=`<div class="sh"><h2>${id?'Edit expense':'Add expense'}</h2><button class="x" aria-label="Close">×</button></div>
-  <label class="f"><span>Paid with</span><select id="tCard">${tripCards.length?`<optgroup label="Trip cards">${tripCards.map(o).join('')}</optgroup><optgroup label="Other cards">${others.map(o).join('')}</optgroup>`:S.cards.map(o).join('')}<optgroup label="Not a card">${Object.entries(PAYS).map(([k,v])=>`<option value="${k}" ${k===t.cardId?'selected':''}>${v}</option>`).join('')}</optgroup></select></label>
+  <label class="f"><span>Paid with</span><select id="tCard">${tripCards.length?`<optgroup label="Trip cards">${tripCards.map(o).join('')}</optgroup><optgroup label="Other cards">${others.map(o).join('')}</optgroup>`:S.cards.filter(usable).map(o).join('')}<optgroup label="Not a card">${Object.entries(PAYS).map(([k,v])=>`<option value="${k}" ${k===t.cardId?'selected':''}>${v}</option>`).join('')}</optgroup></select></label>
   <div class="two"><label class="f"><span>Amount</span><input id="tAmt" inputmode="decimal" value="${esc(t.amt||'')}" placeholder="0.00"></label><label class="f"><span>Currency</span><select id="tCur">${CURS.map(c=>`<option ${c===t.cur?'selected':''}>${c}</option>`).join('')}</select></label></div>
   <div class="conv" id="tConv"></div>
   <div class="two" id="fxBox"><label class="f"><span>Rate (₹ per unit)</span><input id="tRate" inputmode="decimal"></label><label class="f"><span>Forex charges (₹)</span><input id="tFee" inputmode="decimal" placeholder="0"></label></div>
@@ -626,7 +669,7 @@ function pLine(s,def){
   else{const ns=s.match(/(?:^|[\s,;\t])(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+\.\d{1,2})(?=$|[\s,;\t])/g);if(ns){amt=num(ns[ns.length-1]);cur=def.cur}}
   if(!amt)return null;
   let l4=(s.match(/(?:x{1,}|\*{1,}|ending(?:\s+(?:in|with))?|card\s*(?:no\.?|number)?\s*(?:x+)?)\s*(\d{4})\b/i)||[])[1];
-  const c=l4?S.cards.filter(c=>c.last4===l4):[];
+  let c=l4?S.cards.filter(c=>c.last4===l4&&live(c)):[];if(l4&&!c.length)c=S.cards.filter(c=>c.last4===l4);
   let mer=(s.match(/\b(?:at|to|towards)\s+([A-Za-z0-9&'.\-\/ *]{2,48}?)(?=\s+on\b|\s+using\b|\s+via\b|\s+with\b|\s*\(|\s+for\b|\s+dated\b|\.\s|,|;|\s+avl|\s+avbl|\s+ref|\s+txn|$)/i)||[])[1];
   if(!mer){const parts=s.split(/\t|,|;|\s{2,}/).map(x=>x.trim()).filter(x=>/[a-z]{2}/i.test(x)&&!pDate(x)&&!new RegExp(`^(${CR}|Rs\\.?)?\\s*[\\d,.]+\\s*(${CR})?$`,'i').test(x));
     mer=parts.sort((a,b)=>b.length-a.length)[0]||''}
@@ -641,7 +684,7 @@ function pasteForm(tripId){
   const h=`<div class="sh"><h2>Paste transactions</h2><button class="x" aria-label="Close">×</button></div>
   <p class="hint">Paste bank SMS, app notifications or statement rows, one per line (or separated by blank lines). The app reads the amount, currency, card last 4 digits, date and merchant.</p>
   <textarea id="bTxt" rows="7" placeholder="Spent AED 120.50 on card XX2738 at CARREFOUR on 14-12-26&#10;14/12/2026, Dubai Mall, 450.00 AED&#10;INR 2,499 spent on ICICI card 5010 at AMAZON on 13-Dec-26"></textarea>
-  <div class="two" style="margin-top:10px"><label class="f"><span>Card when none found</span><select id="bCard">${S.cards.map(c=>`<option value="${esc(c.id)}" ${c.id===S.lastCard?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}<option value="pay:cash">Cash</option><option value="pay:forex">Forex card</option></select></label><label class="f"><span>Currency when none given</span><select id="bCur">${CURS.map(c=>`<option ${c===(S.lastCur||'AED')?'selected':''}>${c}</option>`).join('')}</select></label></div>
+  <div class="two" style="margin-top:10px"><label class="f"><span>Card when none found</span><select id="bCard">${liveCards().map(c=>`<option value="${esc(c.id)}" ${c.id===S.lastCard?'selected':''}>${esc(c.nick)} · ${esc(masked(c))}</option>`).join('')}<option value="pay:cash">Cash</option><option value="pay:forex">Forex card</option></select></label><label class="f"><span>Currency when none given</span><select id="bCur">${CURS.map(c=>`<option ${c===(S.lastCur||'AED')?'selected':''}>${c}</option>`).join('')}</select></label></div>
   <div class="two"><label class="f"><span>Category</span><select id="bCat">${CATS.map(c=>`<option ${c==='Shopping'?'selected':''}>${c}</option>`).join('')}</select></label><label class="f"><span>Trip</span><select id="bTrip"><option value="">No trip</option>${(S.trips||[]).filter(x=>x.status!=='archived').map(x=>`<option value="${esc(x.id)}" ${ct&&x.id===ct.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
   <div class="sw"><span>Paid by tap<small>Used when the text doesn't say</small></span><input type="checkbox" class="tg" id="bTap" checked></div>
   <button class="btn ghost w" id="bRead">Read transactions</button>
