@@ -165,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-9';
+const APP_VER='2026.12.15-10';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -368,9 +368,11 @@ function planCard(c,X,cur,rt,prefer,date){
   }
   if(use<=0)return{use:0,k:0};
   k=Math.max(Math.ceil(use/D),path==='taps'?s.tapsLeft:1);
-  const r=rate(cur)||1,unitF=use/r;
-  const each=Math.floor(unitF/k*100)/100;
-  const pieces=[];let acc=0;for(let i=0;i<k;i++){const f=i<k-1?(cur==='INR'?Math.floor(each):Math.round(each*100)/100):Math.round((unitF-acc)*100)/100;acc+=f;pieces.push({f,inr:f*r,done:false})}
+  // whole units of the spend currency: round up so the cap is still reached, never past the amount left to split
+  const r=rate(cur)||1;let U=use<X-0.5?Math.ceil(use/r-1e-9):Math.round(use/r*100)/100;if(U*r>X+0.5)U=Math.round(X/r*100)/100;use=U*r;
+  const W=Math.floor(U+1e-9),frac=Math.round((U-W)*100)/100,base=Math.floor(W/k),extra=W-base*k;
+  let pieces=[];for(let i=0;i<k;i++){let f=base+(i<extra?1:0);if(i===k-1)f=Math.round((f+frac)*100)/100;if(f>0)pieces.push({f,inr:f*r,done:false})}
+  k=pieces.length;
   // pack into days by daily limit
   // spend already logged on this card on the start date uses up day 1's limit
   const used0=date?S.txns.filter(t=>t.cardId===c.id&&t.date===date).reduce((a,t)=>a+t.inr,0):0;
