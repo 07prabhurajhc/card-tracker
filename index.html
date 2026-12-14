@@ -90,10 +90,12 @@ nav .plus{width:52px;height:52px;border-radius:18px;background:var(--coral);colo
 nav .plus svg{width:26px;height:26px}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;opacity:0;pointer-events:none;transition:opacity .2s}
 .scrim.on{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border-radius:22px 22px 0 0;max-height:92vh;overflow-y:auto;transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:8px 18px calc(env(safe-area-inset-bottom) + 22px);max-width:720px;margin:0 auto;overscroll-behavior:contain}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border-radius:22px 22px 0 0;max-height:calc(100vh - env(safe-area-inset-top) - 56px);max-height:calc(100dvh - env(safe-area-inset-top) - 56px);overflow-y:auto;transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);padding:8px 18px calc(env(safe-area-inset-bottom) + 22px);max-width:720px;margin:0 auto;overscroll-behavior:contain}
 .sheet.on{transform:none}
-.grab{width:40px;height:5px;border-radius:5px;background:var(--line);margin:4px auto 10px}
-.sh{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px}
+.grab{width:44px;height:5px;border-radius:5px;background:var(--mute);opacity:.5;margin:0 auto}
+.grabZone{position:sticky;top:-8px;z-index:4;background:var(--card);margin:-8px -18px 0;padding:10px 18px 4px;touch-action:none}
+.sh{display:flex;align-items:center;justify-content:space-between;margin:0 -18px 12px;gap:10px;position:sticky;top:11px;z-index:4;background:var(--card);padding:6px 18px 10px;border-bottom:1px solid var(--line)}
+.sh .x{width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--card);font-size:24px;font-weight:600;flex:none;display:flex;align-items:center;justify-content:center}
 .sh h2{font-size:22px}
 .x{border:0;background:var(--bg);width:36px;height:36px;border-radius:12px;cursor:pointer;font-size:20px;line-height:1}
 label.f{display:block;margin-bottom:12px}
@@ -163,7 +165,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-3';
+const APP_VER='2026.12.15-4';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -432,7 +434,11 @@ document.addEventListener('click',e=>{
 let lockY=null,lastView=null;let cardShowAll=null;const tabY={};
 function lockBody(){if(lockY!==null)return;lockY=window.scrollY;const b=document.body.style;b.position='fixed';b.top=-lockY+'px';b.left='0';b.right='0';b.width='100%'}
 function unlockBody(){if(lockY===null)return;const y=lockY;lockY=null;const b=document.body.style;b.position=b.top=b.left=b.right=b.width='';window.scrollTo(0,y)}
-function openSheet(html,bind){lockBody();const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;$('#scrim').classList.add('on');s.classList.add('on');s.scrollTop=0;s.querySelectorAll('.x').forEach(b=>b.onclick=closeSheet);bind&&bind(s)}
+function openSheet(html,bind){lockBody();const s=$('#sheet');s.innerHTML='<div class="grabZone" id="grabZone"><div class="grab"></div></div>'+html;$('#scrim').classList.add('on');s.classList.add('on');s.scrollTop=0;s.querySelectorAll('.x').forEach(b=>b.onclick=closeSheet);bind&&bind(s)}
+{let y0=null;const sh=document.getElementById('sheet');
+  sh.addEventListener('touchstart',e=>{y0=(e.target.closest('#grabZone,.sh')||sh.scrollTop<=0)?e.touches[0].clientY:null},{passive:true});
+  sh.addEventListener('touchmove',e=>{if(y0===null)return;const dy=e.touches[0].clientY-y0;if(dy>0&&(sh.scrollTop<=0||e.target.closest('#grabZone,.sh')))sh.style.transform=`translateY(${dy}px)`},{passive:true});
+  sh.addEventListener('touchend',e=>{if(y0===null)return;const dy=e.changedTouches[0].clientY-y0;sh.style.transform='';y0=null;if(dy>90)closeSheet()});}
 function closeSheet(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on');unlockBody()}
 $('#scrim').onclick=closeSheet;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
