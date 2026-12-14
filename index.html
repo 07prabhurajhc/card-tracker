@@ -163,7 +163,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;
 <script>
 {
 const KEY='cct.v1';
-const APP_VER='2026.12.15-1';
+const APP_VER='2026.12.15-2';
 const CURS=['AED','USD','EUR','GBP','SGD','THB','VND','JPY','AUD','CAD','CHF','SAR','QAR','OMR','KWD','BHD','MYR','HKD','LKR','NZD','CNY','IDR','TRY','INR'];
 const NETS=['Visa','Mastercard','RuPay','Amex','Diners'];
 const COLORS=['#00463c','#0b3d91','#5b2a86','#1d1d1f','#8a1c2b','#9a5b00','#0f6e7a','#3a4a5c'];
@@ -429,7 +429,7 @@ document.addEventListener('click',e=>{
 });
 
 /* ---------- sheet ---------- */
-let lockY=null,lastView=null;const tabY={};
+let lockY=null,lastView=null;let cardShowAll=null;const tabY={};
 function lockBody(){if(lockY!==null)return;lockY=window.scrollY;const b=document.body.style;b.position='fixed';b.top=-lockY+'px';b.left='0';b.right='0';b.width='100%'}
 function unlockBody(){if(lockY===null)return;const y=lockY;lockY=null;const b=document.body.style;b.position=b.top=b.left=b.right=b.width='';window.scrollTo(0,y)}
 function openSheet(html,bind){lockBody();const s=$('#sheet');s.innerHTML='<div class="grab"></div>'+html;$('#scrim').classList.add('on');s.classList.add('on');s.scrollTop=0;s.querySelectorAll('.x').forEach(b=>b.onclick=closeSheet);bind&&bind(s)}
@@ -462,9 +462,8 @@ function cardDetail(id){
       <button class="path ${rt==='auto'?'best':''}" data-route="auto" style="display:block;width:100%;text-align:left;cursor:pointer;color:inherit;font:inherit"><b>${rt==='auto'?'✓ ':''}Let the app decide</b><p>Split picks whichever earns more for the amount you enter.</p></button>`}
     h+='</div>';
   }
-  const tx=S.txns.filter(t=>t.cardId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
-  const allN=S.txns.filter(t=>t.cardId===c.id).length;
-  if(tx.length)h+=`<div class="sec"><h2>Recent</h2><button class="btn ghost" id="manageTx" style="min-height:36px;font-size:14px;padding:0 12px">${allN>tx.length?'See all '+allN+' · ':''}Select &amp; delete</button></div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||'Spend')}</b><small>${fdate(t.date)}</small></div><div class="a"><b>${R(t.inr)}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>`;
+  const allTx=sortTx(S.txns.filter(t=>t.cardId===c.id),S.cardSort||'new'),allN=allTx.length,showAll=cardShowAll===c.id,tx=showAll?allTx:allTx.slice(0,10);
+  if(allN)h+=`<div class="sec"><h2>Transactions <span class="pill">${allN}</span></h2><button class="btn ghost" id="manageTx" style="min-height:36px;font-size:14px;padding:0 12px">Select &amp; delete</button></div><div style="margin-bottom:8px">${sortSel(S.cardSort||'new','id="cSort"')}</div><div class="box" style="padding:2px 14px">${tx.map(t=>`<div class="tx" data-tx="${esc(t.id)}"><div class="m"><b>${esc(t.merchant||t.cat||'Spend')}</b><small>${fdate(t.date)}${t.tripId&&trip(t.tripId)?' · '+esc(trip(t.tripId).name):''}${t.intl?' · '+(t.tap!==false?'Tap':'Swipe/online'):''}</small></div><div class="a"><b>${R(tot(t))}</b><br><small>${t.cur!=='INR'?esc(F(t.amt,t.cur)):''}</small></div></div>`).join('')}</div>${allN>tx.length?`<button class="btn ghost w" id="cAll" style="margin-top:8px;min-height:42px">Show all ${allN}</button>`:''}`;
   h+=(live(c)?`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn" id="addTx">Add spend</button></div><div class="two" style="margin-top:10px"><button class="btn ghost" id="repl">Replace card</button><button class="btn warn" id="blk">Block card</button></div>`:`<div class="two" style="margin-top:16px"><button class="btn ghost" id="edit">Edit card</button><button class="btn ghost" id="unblk">Unblock</button></div>`)+``;
   openSheet(h,s=>{
     s.querySelector('#edit').onclick=()=>cardForm(c.id);
@@ -477,6 +476,8 @@ function cardDetail(id){
     const at=s.querySelector('#addTx');if(at)at.onclick=()=>txForm(null,c.id);
     s.querySelectorAll('[data-quick]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(null,c.id)});
     s.querySelectorAll('[data-dtx]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();txForm(b.dataset.dtx)});
+    const cs=s.querySelector('#cSort');if(cs)cs.onchange=()=>{S.cardSort=cs.value;save();const y=s.scrollTop;cardDetail(c.id);$('#sheet').scrollTop=y};
+    const ca=s.querySelector('#cAll');if(ca)ca.onclick=()=>{cardShowAll=c.id;const y=s.scrollTop;cardDetail(c.id);$('#sheet').scrollTop=y};
     const ma=s.querySelector('#manageTx');if(ma)ma.onclick=()=>{closeSheet();txF={card:c.id,trip:'all',cat:'all',period:'all',q:'',sort:txF.sort||'new'};selMode=true;txSel.clear();view='txns';render();scrollTo(0,0)};
     s.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>txForm(b.dataset.tx));
     const rv=s.querySelector('#rev');if(rv)rv.onclick=()=>{const n=s.querySelector('#bignum');const show=rv.textContent==='Show number';n.textContent=show?(c.number?c.number.replace(/(.{4})/g,'$1 ').trim():masked(c))+(c.cvv?'  CVV '+c.cvv:''):masked(c);rv.textContent=show?'Hide':'Show number';if(show)setTimeout(()=>{if(rv.textContent==='Hide')rv.click()},15000)};
